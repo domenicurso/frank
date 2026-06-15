@@ -5,6 +5,11 @@ import {
   setDiscordClient,
   stopBackgroundTasks,
 } from "@/database/index";
+import {
+  captureRuntimeDiagnostics,
+  startRuntimeDiagnostics,
+  stopRuntimeDiagnostics,
+} from "@/diagnostics";
 import { stopActivityUpdates } from "@/events/ready";
 import { stopProcessingCleanup } from "@/events/ai";
 import { stopFrankWorker } from "@/frank";
@@ -17,6 +22,36 @@ import path from "node:path";
 
 const startTime = Date.now();
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+const CRASH_LOG_PATH = path.join(process.cwd(), "frank-crash.log");
+
+function appendCrashLog(label: string, payload: unknown) {
+  const serialized =
+    typeof payload === "string"
+      ? payload
+      : JSON.stringify(
+          payload,
+          (_key, value) => {
+            if (value instanceof Error) {
+              return {
+                name: value.name,
+                message: value.message,
+                stack: value.stack,
+              };
+            }
+            return value;
+          },
+          2,
+        );
+
+  try {
+    fs.appendFileSync(
+      CRASH_LOG_PATH,
+      `\n[${new Date().toISOString()}] ${label}\n${serialized}\n`,
+    );
+  } catch {
+    // Best effort only.
+  }
+}
 
 const now = new Date()
   .toLocaleString("en-US", {
@@ -249,12 +284,14 @@ try {
 // Set Discord client for database operations (auto-unlock, etc.)
 setDiscordClient(client);
 console.log(chalk.green("Discord client configured for database operations!"));
+startRuntimeDiagnostics();
 
 console.log(chalk.cyan.bold(`\nInitialized in ${Date.now() - startTime}ms!\n`));
 
 // Graceful shutdown handling
 let shutdownStarted = false;
 let forcedShutdownTimer: ReturnType<typeof setTimeout> | null = null;
+let sigintCount = 0;
 
 async function withShutdownTimeout<T>(label: string, task: Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -277,12 +314,25 @@ async function withShutdownTimeout<T>(label: string, task: Promise<T>): Promise<
 }
 
 async function gracefulShutdown(signal: string) {
+  logInfo("shutdown", "Signal received", {
+    signal,
+    shutdownStarted,
+    sigintCount,
+    diagnostics: captureRuntimeDiagnostics(),
+  });
+
   if (shutdownStarted) {
     return;
   }
   shutdownStarted = true;
 
   forcedShutdownTimer = setTimeout(() => {
+    appendCrashLog("shutdown_timeout", {
+      signal,
+      diagnostics: captureRuntimeDiagnostics(),
+      shutdownStarted,
+      sigintCount,
+    });
     console.error(
       chalk.red(
         `[${signal}] Shutdown exceeded ${SHUTDOWN_TIMEOUT_MS}ms. Forcing exit.`,
@@ -307,6 +357,8 @@ async function gracefulShutdown(signal: string) {
     console.log(chalk.blue("Stopping AI processing cleanup..."));
     stopProcessingCleanup();
 
+    stopRuntimeDiagnostics();
+
     console.log(chalk.blue("Stopping Frank worker..."));
     await withShutdownTimeout("Stopping Frank worker", stopFrankWorker());
 
@@ -325,6 +377,12 @@ async function gracefulShutdown(signal: string) {
     process.exit(0);
   } catch (error) {
     console.error(chalk.red("Error during cleanup:"), error);
+    logWarn("shutdown", "Runtime diagnostics at shutdown failure", captureRuntimeDiagnostics());
+    appendCrashLog("shutdown_error", {
+      signal,
+      error,
+      diagnostics: captureRuntimeDiagnostics(),
+    });
     if (forcedShutdownTimer) {
       clearTimeout(forcedShutdownTimer);
       forcedShutdownTimer = null;
@@ -335,18 +393,38 @@ async function gracefulShutdown(signal: string) {
 
 // Handle different shutdown signals
 process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
+process.on("SIGINT", () => {
+  sigintCount += 1;
+
+  if (sigintCount >= 2) {
+    logWarn("shutdown", "Second SIGINT received; forcing exit", {
+      sigintCount,
+      diagnostics: captureRuntimeDiagnostics(),
+    });
+    process.exit(1);
+  }
+
+  void gracefulShutdown("SIGINT");
+});
 process.on("SIGUSR1", () => void gracefulShutdown("SIGUSR1"));
 process.on("SIGUSR2", () => void gracefulShutdown("SIGUSR2"));
 
 // Handle uncaught exceptions and promise rejections
 process.on("uncaughtException", (error) => {
   logError("process", "Uncaught exception", error);
+  appendCrashLog("uncaught_exception", {
+    error,
+    diagnostics: captureRuntimeDiagnostics(),
+  });
   void gracefulShutdown("uncaughtException");
 });
 
 process.on("unhandledRejection", (reason, promise) => {
   logError("process", "Unhandled rejection", reason, { promise });
+  appendCrashLog("unhandled_rejection", {
+    reason,
+    diagnostics: captureRuntimeDiagnostics(),
+  });
   if (process.env.FRANK_STRICT_REJECTIONS?.trim().toLowerCase() === "true") {
     void gracefulShutdown("unhandledRejection");
   }

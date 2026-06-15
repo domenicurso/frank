@@ -144,6 +144,20 @@ const inflightPromises = new Map<string, Promise<void>>();
 let shutdownController: AbortController | null = null;
 let shuttingDown = false;
 
+export function getFrankWorkerDiagnostics() {
+  return {
+    shuttingDown,
+    queueIntervalCount: queueIntervals.size,
+    queueIntervalLanes: [...queueIntervals.keys()],
+    tickingLaneCount: tickingLanes.size,
+    tickingLanes: [...tickingLanes],
+    inflightControllerCount: inflightControllers.size,
+    inflightPromiseCount: inflightPromises.size,
+    inflightLeaseIds: [...inflightPromises.keys()],
+    shutdownSignalAborted: shutdownController?.signal.aborted ?? false,
+  };
+}
+
 function sameAuthorLaneKey(authorId: string) {
   return `author:${authorId}`;
 }
@@ -438,6 +452,22 @@ async function recoverOrphanedLaneExecution(
   return true;
 }
 
+async function abortTurnIfActive(turnId: string | null) {
+  if (!turnId) {
+    return;
+  }
+
+  const turn = await getTurn(turnId);
+  if (!turn || (turn.status !== "planned" && turn.status !== "streaming")) {
+    return;
+  }
+
+  await updateTurn(turn.id, {
+    status: "aborted",
+    pendingIntentContext: null,
+  });
+}
+
 async function activateConcern(
   lane: ConversationLane,
   concern: Concern,
@@ -586,6 +616,7 @@ async function handleMessageCreateConcern(
       lane.laneKey,
       toInterruptionReason(decision.reasonCode),
     );
+    await abortTurnIfActive(lane.activeTurnId);
     await activateConcern(lane, successor!, event.createdAt, availableAt);
   } else {
     const queued =
@@ -687,6 +718,7 @@ async function handleConcernMutation(
         lane.laneKey,
         event.type === "message_delete" ? "message_deleted" : "message_edited",
       );
+      await abortTurnIfActive(lane.activeTurnId);
 
       if (lane.activeConcernId === concern.id) {
         const nextLane = await upsertLane({
@@ -725,6 +757,7 @@ async function handleConcernMutation(
       lane.laneKey,
       event.type === "message_delete" ? "message_deleted" : "message_edited",
     );
+    await abortTurnIfActive(lane.activeTurnId);
 
     if (lane.activeConcernId === concern.id) {
       const nextLane = await upsertLane({
@@ -1107,18 +1140,47 @@ async function handleLaneGenerate(
     payload.laneKey,
   );
   const concern = await getConcern(payload.concernId);
+  let resolvedLane = lane;
+  let resolvedConcern = concern;
+
   if (
-    !lane ||
-    !concern ||
-    concern.status !== "queued" ||
-    lane.activeConcernId !== concern.id
+    resolvedLane &&
+    resolvedConcern &&
+    resolvedConcern.status === "queued" &&
+    !resolvedLane.activeConcernId &&
+    resolvedLane.status === "idle"
+  ) {
+    const latestQueuedConcern = await getQueuedConcernForLane(
+      payload.guildId,
+      payload.channelId,
+      payload.laneKey,
+    );
+    if (latestQueuedConcern?.id === resolvedConcern.id) {
+      resolvedLane = await upsertLane({
+        guildId: resolvedLane.guildId,
+        channelId: resolvedLane.channelId,
+        laneKey: resolvedLane.laneKey,
+        authorId: resolvedLane.authorId,
+        replyRootMessageId: resolvedLane.replyRootMessageId,
+        status: "queued",
+        activeConcernId: resolvedConcern.id,
+        activeTurnId: null,
+      });
+    }
+  }
+
+  if (
+    !resolvedLane ||
+    !resolvedConcern ||
+    resolvedConcern.status !== "queued" ||
+    resolvedLane.activeConcernId !== resolvedConcern.id
   ) {
     if (lane && concern) {
       await recoverOrphanedLaneExecution(lane, concern);
     }
     frankDebug("worker", "lane_generate.stale_on_start", {
-      lane,
-      concern,
+      lane: resolvedLane,
+      concern: resolvedConcern,
       payload,
     });
     return;
@@ -1126,57 +1188,57 @@ async function handleLaneGenerate(
 
   const settings = await getFrankGuildSettings(payload.guildId);
   const runtime = await getChannelRuntime(payload.guildId, payload.channelId);
-  const compact = concern.attemptCount > 0;
+  const compact = resolvedConcern.attemptCount > 0;
   const snapshot = await buildResponseSnapshot({
     runtime,
-    concern,
-    lane,
+    concern: resolvedConcern,
+    lane: resolvedLane,
     settings,
     compact,
   });
 
   if (!snapshot) {
-    await updateConcern(concern.id, { status: "cancelled" });
+    await updateConcern(resolvedConcern.id, { status: "cancelled" });
     await upsertLane({
-      guildId: lane.guildId,
-      channelId: lane.channelId,
-      laneKey: lane.laneKey,
-      authorId: lane.authorId,
-      replyRootMessageId: lane.replyRootMessageId,
+      guildId: resolvedLane.guildId,
+      channelId: resolvedLane.channelId,
+      laneKey: resolvedLane.laneKey,
+      authorId: resolvedLane.authorId,
+      replyRootMessageId: resolvedLane.replyRootMessageId,
       status: "idle",
       activeConcernId: null,
       activeTurnId: null,
     });
-    await queueFollowup(lane);
+    await queueFollowup(resolvedLane);
     return;
   }
 
-  await updateConcern(concern.id, {
+  await updateConcern(resolvedConcern.id, {
     status: "generating",
     snapshotId: snapshot.id,
     snapshotCreatedAt: snapshot.createdAt,
     snapshot,
   });
   const turn = await createTurn({
-    concernId: concern.id,
-    laneKey: lane.laneKey,
-    guildId: lane.guildId,
-    channelId: lane.channelId,
+    concernId: resolvedConcern.id,
+    laneKey: resolvedLane.laneKey,
+    guildId: resolvedLane.guildId,
+    channelId: resolvedLane.channelId,
   });
   await upsertLane({
-    guildId: lane.guildId,
-    channelId: lane.channelId,
-    laneKey: lane.laneKey,
-    authorId: lane.authorId,
-    replyRootMessageId: lane.replyRootMessageId,
+    guildId: resolvedLane.guildId,
+    channelId: resolvedLane.channelId,
+    laneKey: resolvedLane.laneKey,
+    authorId: resolvedLane.authorId,
+    replyRootMessageId: resolvedLane.replyRootMessageId,
     status: "generating",
-    activeConcernId: concern.id,
+    activeConcernId: resolvedConcern.id,
     activeTurnId: turn.id,
   });
 
   const responseEvent: SystemEvent = {
     type: "response_decision",
-    eventKey: `response_decision:${lane.laneKey}:${Date.now()}`,
+    eventKey: `response_decision:${resolvedLane.laneKey}:${Date.now()}`,
     channelId: payload.channelId,
     decision: snapshot.attentionDecision,
     snapshotId: snapshot.id,
@@ -1192,8 +1254,8 @@ async function handleLaneGenerate(
   let sendingMarked = false;
 
   frankDebug("worker", "lane_generate.input", {
-    laneKey: lane.laneKey,
-    concernId: concern.id,
+    laneKey: resolvedLane.laneKey,
+    concernId: resolvedConcern.id,
     turnId: turn.id,
     compact,
     snapshot: summarizeSnapshot(snapshot),
@@ -1201,7 +1263,7 @@ async function handleLaneGenerate(
 
   const result = await executeStreamedBurstPlan({
     snapshot,
-    laneKey: lane.laneKey,
+    laneKey: resolvedLane.laneKey,
     turnId: turn.id,
     typingStartedAt: payload.decisionCompletedAt,
     maxBurstMessages,
@@ -1215,7 +1277,7 @@ async function handleLaneGenerate(
       );
       if (
         !freshLane ||
-        freshLane.activeConcernId !== concern.id ||
+        freshLane.activeConcernId !== resolvedConcern.id ||
         freshLane.activeTurnId !== turn.id
       ) {
         throw new Error("channel_shift");
@@ -1231,7 +1293,7 @@ async function handleLaneGenerate(
           authorId: freshLane.authorId,
           replyRootMessageId: freshLane.replyRootMessageId,
           status: "sending",
-          activeConcernId: concern.id,
+          activeConcernId: resolvedConcern.id,
           activeTurnId: turn.id,
         });
       }
@@ -1270,8 +1332,8 @@ async function handleLaneGenerate(
   }
 
   frankDebug("worker", "lane_generate.output", {
-    laneKey: lane.laneKey,
-    concernId: concern.id,
+    laneKey: resolvedLane.laneKey,
+    concernId: resolvedConcern.id,
     turnId: turn.id,
     aborted: result.aborted,
     reason: result.reason,
@@ -1297,7 +1359,7 @@ async function handleLaneGenerate(
               anchorMessageId: snapshot.anchorMessageId,
               interruptedAt,
               remainingChunks,
-              laneKey: lane.laneKey,
+              laneKey: resolvedLane.laneKey,
               turnId: turn.id,
             }
           : null,
@@ -1308,24 +1370,29 @@ async function handleLaneGenerate(
       payload.channelId,
       payload.laneKey,
     );
-    const freshConcern = await getConcern(concern.id);
+    const freshConcern = await getConcern(resolvedConcern.id);
     if (freshLane?.activeTurnId === turn.id) {
-      await upsertLane({
-        guildId: freshLane.guildId,
-        channelId: freshLane.channelId,
-        laneKey: freshLane.laneKey,
-        authorId: freshLane.authorId,
-        replyRootMessageId: freshLane.replyRootMessageId,
-        status:
-          freshLane.activeConcernId && freshLane.activeConcernId !== concern.id
-            ? "queued"
-            : "idle",
-        activeConcernId:
-          freshLane.activeConcernId === concern.id
-            ? null
-            : freshLane.activeConcernId,
-        activeTurnId: null,
-      });
+      if (result.reason === "channel_shift") {
+        // A newer concern already took over this lane; don't clobber it here.
+      } else {
+        await upsertLane({
+          guildId: freshLane.guildId,
+          channelId: freshLane.channelId,
+          laneKey: freshLane.laneKey,
+          authorId: freshLane.authorId,
+          replyRootMessageId: freshLane.replyRootMessageId,
+          status:
+            freshLane.activeConcernId &&
+            freshLane.activeConcernId !== resolvedConcern.id
+              ? "queued"
+              : "idle",
+          activeConcernId:
+            freshLane.activeConcernId === resolvedConcern.id
+              ? null
+              : freshLane.activeConcernId,
+          activeTurnId: null,
+        });
+      }
     }
 
     if (
@@ -1339,27 +1406,27 @@ async function handleLaneGenerate(
           attemptCount: freshConcern.attemptCount + 1,
         });
         await upsertLane({
-          guildId: lane.guildId,
-          channelId: lane.channelId,
-          laneKey: lane.laneKey,
-          authorId: lane.authorId,
-          replyRootMessageId: lane.replyRootMessageId,
+          guildId: resolvedLane.guildId,
+          channelId: resolvedLane.channelId,
+          laneKey: resolvedLane.laneKey,
+          authorId: resolvedLane.authorId,
+          replyRootMessageId: resolvedLane.replyRootMessageId,
           status: "queued",
           activeConcernId: freshConcern.id,
           activeTurnId: null,
         });
         await enqueueLaneGenerate(
           { ...freshConcern, attemptCount: freshConcern.attemptCount + 1 },
-          lane,
+          resolvedLane,
           new Date(),
         );
       } else {
         await updateConcern(freshConcern.id, { status: "failed" });
-        await queueFollowup(lane);
+        await queueFollowup(resolvedLane);
       }
     } else if (freshConcern && freshConcern.status === "generating") {
       await updateConcern(freshConcern.id, { status: "failed" });
-      await queueFollowup(lane);
+      await queueFollowup(resolvedLane);
     }
 
     const event: SystemEvent = {
@@ -1381,7 +1448,7 @@ async function handleLaneGenerate(
       sentMessageCount: result.sentMessageIds.length,
     })
   ) {
-    const freshConcern = await getConcern(concern.id);
+    const freshConcern = await getConcern(resolvedConcern.id);
     if (freshConcern && freshConcern.attemptCount < 1) {
       await updateTurn(turn.id, {
         status: "failed",
@@ -1394,18 +1461,18 @@ async function handleLaneGenerate(
         attemptCount: freshConcern.attemptCount + 1,
       });
       await upsertLane({
-        guildId: lane.guildId,
-        channelId: lane.channelId,
-        laneKey: lane.laneKey,
-        authorId: lane.authorId,
-        replyRootMessageId: lane.replyRootMessageId,
+        guildId: resolvedLane.guildId,
+        channelId: resolvedLane.channelId,
+        laneKey: resolvedLane.laneKey,
+        authorId: resolvedLane.authorId,
+        replyRootMessageId: resolvedLane.replyRootMessageId,
         status: "queued",
         activeConcernId: freshConcern.id,
         activeTurnId: null,
       });
       await enqueueLaneGenerate(
         { ...freshConcern, attemptCount: freshConcern.attemptCount + 1 },
-        lane,
+        resolvedLane,
         new Date(),
       );
       return;
@@ -1429,8 +1496,8 @@ async function handleLaneGenerate(
   await recordLaneSent({
     guildId: payload.guildId,
     channelId: payload.channelId,
-    laneKey: lane.laneKey,
-    concernId: concern.id,
+    laneKey: resolvedLane.laneKey,
+    concernId: resolvedConcern.id,
     turnId: turn.id,
     sentAt,
     lastBotMessageId:
@@ -1438,7 +1505,7 @@ async function handleLaneGenerate(
     plannedChunks: result.plan?.chunks ?? [],
     sentChunkCount: result.sentMessageIds.length,
   });
-  await queueFollowup(lane);
+  await queueFollowup(resolvedLane);
 }
 
 async function handleMemoryRefresh(

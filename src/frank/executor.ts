@@ -5,6 +5,7 @@ import {
   FRANK_CHARACTER_FIRST_CHUNK_IDLE_TIMEOUT_MS,
   FRANK_CHARACTER_STREAM_IDLE_TIMEOUT_MS,
   FRANK_CHARACTER_TIMEOUT_MS,
+  FRANK_DISCORD_OPERATION_TIMEOUT_MS,
   FRANK_STREAM_FLUSH_POLL_MS,
   FRANK_TYPING_INDICATOR_START_MS,
 } from "@/frank/constants";
@@ -49,15 +50,37 @@ type ActiveExecution = {
 const activeExecutions = new Map<string, ActiveExecution>();
 const RECENT_ANCHOR_REPLY_DISTANCE = 3;
 
+export function getExecutionDiagnostics() {
+  return {
+    activeExecutionCount: activeExecutions.size,
+    activeExecutions: [...activeExecutions.values()].map((execution) => ({
+      laneKey: execution.laneKey,
+      turnId: execution.turnId,
+      channelId: execution.channelId,
+      snapshotId: execution.snapshot.id,
+      anchorMessageId: execution.snapshot.anchorMessageId,
+      sentMessageCount: execution.sentMessageCount,
+    })),
+  };
+}
+
 export async function sendChannelTyping(channelId: string) {
   const channel =
-    (await client.channels.fetch(channelId).catch(() => null)) ??
+    (await raceWithTimeout(
+      client.channels.fetch(channelId).catch(() => null),
+      FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+      `channel fetch timed out for ${channelId}`,
+    )) ??
     client.channels.cache.get(channelId);
   if (!channel || !channel.isTextBased()) {
     return false;
   }
 
-  await (channel as unknown as SendableDiscordChannel).sendTyping();
+  await raceWithTimeout(
+    (channel as unknown as SendableDiscordChannel).sendTyping(),
+    FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+    `sendTyping timed out for ${channelId}`,
+  );
   return true;
 }
 
@@ -149,7 +172,11 @@ export async function executeStreamedBurstPlan(options: {
   }) => Promise<void>;
 }) {
   const channel =
-    (await client.channels.fetch(options.snapshot.channelId).catch(() => null)) ??
+    (await raceWithTimeout(
+      client.channels.fetch(options.snapshot.channelId).catch(() => null),
+      FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+      `channel fetch timed out for ${options.snapshot.channelId}`,
+    )) ??
     client.channels.cache.get(options.snapshot.channelId);
   if (!channel || !channel.isTextBased()) {
     throw new Error(`Channel ${options.snapshot.channelId} is not available`);
@@ -406,8 +433,22 @@ export async function executeStreamedBurstPlan(options: {
 
     if (!signal.aborted && latestPlan.reactionEmoji && options.snapshot.anchorMessageId) {
       try {
-        const anchor = await textChannel.messages.fetch(options.snapshot.anchorMessageId);
-        await anchor.react(latestPlan.reactionEmoji);
+        const anchor = await raceWithAbortSignal(
+          raceWithTimeout(
+            textChannel.messages.fetch(options.snapshot.anchorMessageId),
+            FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+            `anchor fetch timed out for ${options.snapshot.anchorMessageId}`,
+          ),
+          signal,
+        );
+        await raceWithAbortSignal(
+          raceWithTimeout(
+            anchor.react(latestPlan.reactionEmoji),
+            FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+            `reaction timed out for ${options.snapshot.anchorMessageId}`,
+          ),
+          signal,
+        );
       } catch (error) {
         console.error("[Frank] Failed to react:", error);
       }
@@ -515,17 +556,59 @@ function raceWithAbortSignal<T>(promise: Promise<T>, signal: AbortSignal) {
   ]);
 }
 
+function raceWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string,
+) {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      const timeout = setTimeout(() => {
+        reject(new Error(message));
+      }, timeoutMs);
+      timeout.unref?.();
+
+      void promise.finally(() => {
+        clearTimeout(timeout);
+      });
+    }),
+  ]);
+}
+
 async function sendReply(
   channel: TextChannel,
   anchorMessageId: string,
   content: string,
+  signal: AbortSignal,
 ) {
-  const anchor = await channel.messages.fetch(anchorMessageId).catch(() => null);
+  const anchor = await raceWithAbortSignal(
+    raceWithTimeout(
+      channel.messages.fetch(anchorMessageId).catch(() => null),
+      FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+      `anchor fetch timed out for ${anchorMessageId}`,
+    ),
+    signal,
+  );
   if (!anchor) {
-    return channel.send({ content });
+    return raceWithAbortSignal(
+      raceWithTimeout(
+        channel.send({ content }),
+        FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+        `channel send timed out for ${channel.id}`,
+      ),
+      signal,
+    );
   }
 
-  return anchor.reply({ content });
+  return raceWithAbortSignal(
+    raceWithTimeout(
+      anchor.reply({ content }),
+      FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+      `anchor reply timed out for ${anchorMessageId}`,
+    ),
+    signal,
+  );
 }
 
 export function shouldSendAsReply(snapshot: ResponseSnapshot) {
@@ -667,8 +750,16 @@ async function sendChunkWhenTypingBudgetMet(options: {
           options.textChannel as unknown as TextChannel,
           options.snapshot.anchorMessageId,
           discordContent,
+          options.signal,
         )
-      : await options.textChannel.send({ content: discordContent });
+      : await raceWithAbortSignal(
+          raceWithTimeout(
+            options.textChannel.send({ content: discordContent }),
+            FRANK_DISCORD_OPERATION_TIMEOUT_MS,
+            `channel send timed out for ${options.snapshot.channelId}`,
+          ),
+          options.signal,
+        );
 
   options.sentMessageIds.push(sent.id);
   options.sentMessages.push({

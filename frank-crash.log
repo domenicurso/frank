@@ -1,0 +1,21 @@
+
+[2026-06-15T00:02:10.262Z] unhandled_rejection
+{
+  "reason": {
+    "name": "TypeError [EmojiType]",
+    "message": "Emoji must be a string or GuildEmoji/ReactionEmoji",
+    "stack": "Error: Emoji must be a string or GuildEmoji/ReactionEmoji\n    at react (/Users/dom/Projects/frank/node_modules/discord.js/src/managers/MessageManager.js:249:27)\n    at react (/Users/dom/Projects/frank/node_modules/discord.js/src/managers/MessageManager.js:244:15)\n    at react (/Users/dom/Projects/frank/node_modules/discord.js/src/structures/Message.js:902:33)\n    at react (/Users/dom/Projects/frank/node_modules/discord.js/src/structures/Message.js:900:15)\n    at executeStreamedBurstPlan (/Users/dom/Projects/frank/src/frank/executor.ts:446:20)\n    at processTicksAndRejections (native:7:39)"
+  },
+  "diagnostics": {
+    "uptimeSec": 350,
+    "memoryMb": {
+      "rss": 182.5,
+      "heapTotal": 21.3,
+      "heapUsed": 33.7,
+      "external": 19.6,
+      "arrayBuffers": 3.8
+    },
+    "activeHandles": [],
+    "activeRequests": []
+  }
+}

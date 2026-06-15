@@ -1197,6 +1197,40 @@ export async function reconcileLaneRuntime() {
       await updateTurn(turn.id, { status: "aborted" });
     }
   }
+
+  const activeTurns = await FrankTurnRecord.findAll({
+    where: {
+      status: { [Op.in]: ACTIVE_TURN_STATUSES },
+    },
+  });
+
+  for (const turnRecord of activeTurns) {
+    const activeLane = await FrankConversationLaneRecord.findOne({
+      where: {
+        activeTurnId: turnRecord.id,
+      },
+    });
+    const concern = await getConcern(turnRecord.concernId);
+    const hasActiveWork = await FrankQueueItemRecord.count({
+      where: {
+        concernId: turnRecord.concernId,
+        state: { [Op.in]: ACTIVE_QUEUE_STATES },
+      },
+    });
+
+    if (
+      activeLane &&
+      concern &&
+      OPEN_CONCERN_STATUSES.includes(concern.status) &&
+      hasActiveWork > 0
+    ) {
+      continue;
+    }
+
+    turnRecord.status = "aborted";
+    turnRecord.pendingIntentContext = null;
+    await turnRecord.save();
+  }
 }
 
 export async function getDefaultOpenLaneForAuthor(
@@ -1253,6 +1287,71 @@ export async function getCurrentQueuedItemsForLane(
     order: [["availableAt", "ASC"], ["createdAt", "ASC"]],
   });
   return items.map(toQueueItem);
+}
+
+export async function getFrankQueueDiagnostics() {
+  if (
+    !initialized ||
+    !FrankQueueItemRecord.sequelize ||
+    !FrankConversationLaneRecord.sequelize ||
+    !FrankConcernRecord.sequelize ||
+    !FrankTurnRecord.sequelize
+  ) {
+    return null;
+  }
+
+  const [queueStates, laneStates, concernStates, turnStates] = await Promise.all([
+    Promise.all(
+      ACTIVE_QUEUE_NAMES.flatMap((queueName) =>
+        ACTIVE_QUEUE_STATES.map(async (state) => ({
+          queueName,
+          state,
+          count: await FrankQueueItemRecord.count({
+            where: { queueName, state },
+          }),
+        })),
+      ),
+    ),
+    Promise.all(
+      (["idle", "queued", "generating", "sending"] as LaneStatus[]).map(
+        async (status) => ({
+          status,
+          count: await FrankConversationLaneRecord.count({ where: { status } }),
+        }),
+      ),
+    ),
+    Promise.all(
+      (
+        [
+          "queued",
+          "generating",
+          "sent",
+          "merged",
+          "dismissed",
+          "cancelled",
+          "failed",
+        ] as ConcernStatus[]
+      ).map(async (status) => ({
+        status,
+        count: await FrankConcernRecord.count({ where: { status } }),
+      })),
+    ),
+    Promise.all(
+      (["planned", "streaming", "sent", "aborted", "failed"] as TurnStatus[]).map(
+        async (status) => ({
+          status,
+          count: await FrankTurnRecord.count({ where: { status } }),
+        }),
+      ),
+    ),
+  ]);
+
+  return {
+    queueStates: queueStates.filter((entry) => entry.count > 0),
+    laneStates: laneStates.filter((entry) => entry.count > 0),
+    concernStates: concernStates.filter((entry) => entry.count > 0),
+    turnStates: turnStates.filter((entry) => entry.count > 0),
+  };
 }
 
 export function getDefaultQueueLeaseMs(queueName: FrankQueueName) {
