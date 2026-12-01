@@ -1,4 +1,3 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateObject } from "ai";
 import z from "zod";
 
@@ -10,7 +9,7 @@ import {
 import { frankDebug } from "@/frank/debug";
 import { summarizeEvidence, summarizeMessages } from "@/frank/debugView";
 import { renderVisibleMessage } from "@/frank/messageContext";
-import { FRANK_PROCESSOR_MODEL } from "@/frank/models";
+import { FRANK_PROCESSOR_MODEL, openrouter } from "@/frank/models";
 import { logError } from "@/log";
 import type {
   AttentionDecision,
@@ -23,10 +22,6 @@ import type {
   MemorySubjectType,
   VisibleMessage,
 } from "@/frank/types";
-
-const openrouter = createOpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY || "",
-});
 
 const attentionSchema = z.object({
   shouldRespond: z.boolean(),

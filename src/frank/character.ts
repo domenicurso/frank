@@ -1,4 +1,3 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import type { ModelMessage } from "ai";
 import { streamObject } from "ai";
 import z from "zod";
@@ -11,16 +10,12 @@ import {
 import { frankDebug } from "@/frank/debug";
 import { summarizeBurstPlan, summarizeSnapshot } from "@/frank/debugView";
 import { humanizedUserToken } from "@/frank/messageContext";
-import { FRANK_CHARACTER_MODEL } from "@/frank/models";
+import { FRANK_CHARACTER_MODEL, openrouter } from "@/frank/models";
 import {
   buildCharacterSystemPrompt,
   buildCharacterUserPrompt,
 } from "@/frank/prompt";
 import type { ResponseSnapshot } from "@/frank/types";
-
-const openrouter = createOpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY || "",
-});
 
 const burstPlanSchema = z.object({
   chunks: z
