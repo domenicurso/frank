@@ -5,6 +5,18 @@ import { conversationMessage, conversationSnapshot } from "./conversationTestFix
 
 afterEach(() => { spyOn(globalThis, "fetch").mockRestore(); });
 
+test("activity after Frank's latest message ends with user context rather than assistant prefill", async () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages = snapshot.visibleMessages.filter((message) => message.fromBot);
+  snapshot.focusMessages = [];
+  snapshot.focusEvents = [{ type: "message_delete", messageId: "human", authorId: "dom",
+    authorName: "dom", authorUsername: "dom", content: "never mind", deletedAt: new Date().toISOString() }];
+  const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
+  expect(messages.at(-1)?.role).toBe("user");
+  expect(messages.at(-1)?.content).toContain("never mind");
+  expect(messages.some((message) => message.role === "assistant")).toBe(true);
+});
+
 test("room history uses real assistant turns and named human messages in chronological order", async () => {
   const snapshot = conversationSnapshot();
   snapshot.visibleMessages.reverse();
