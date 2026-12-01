@@ -100,7 +100,7 @@ function buildVisibleMessages(
   focusMessages: VisibleMessage[],
   compact: boolean,
 ) {
-  const tailCount = compact ? 6 : 16;
+  const tailCount = compact ? 20 : 40;
   const byId = new Map<string, VisibleMessage>();
 
   for (const message of focusMessages) {

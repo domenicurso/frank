@@ -429,6 +429,7 @@ export type SnapshotMemoryBlock = {
 };
 
 export type ConcernSnapshot = {
+  sharedGifs?: import("@/frank/sharedGifs").SharedGif[];
   id: string;
   concernId?: string;
   laneKey?: LaneKey;

@@ -1,6 +1,6 @@
 import { sequelize } from "@/database";
 import {
-  FRANK_CHARACTER_TIMEOUT_MS,
+  FRANK_GENERATION_JOB_TIMEOUT_MS,
   FRANK_CONTINUATION_WINDOW_MS,
   FRANK_JOB_POLL_MS,
 } from "@/frank/constants";
@@ -1357,7 +1357,7 @@ export async function getFrankQueueDiagnostics() {
 export function getDefaultQueueLeaseMs(queueName: FrankQueueName) {
   switch (queueName) {
     case "lane_generate":
-      return FRANK_CHARACTER_TIMEOUT_MS + 4_000;
+      return FRANK_GENERATION_JOB_TIMEOUT_MS;
     case "memory_refresh":
       return 20_000;
     default:

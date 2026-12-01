@@ -1,3 +1,5 @@
+import { partialDeliveryPlan, type DeliveryPlan } from "@/frank/deliveryPlan";
+import { responsePause, waitForTurn } from "@/frank/turnTaking";
 import { client } from "@/client";
 import { estimateTypingMs } from "@/frank/burst";
 import { createBurstPlanStream } from "@/frank/character";
@@ -211,7 +213,7 @@ export async function executeStreamedBurstPlan(options: {
   const chunkStartedAt = new Map<number, number>();
   const chunkUpdatedAt = new Map<number, number>();
   const finalizedChunkIndexes = new Set<number>();
-  let latestPlan: BurstPlan = { chunks: [], reactionEmoji: null };
+  let latestPlan: DeliveryPlan = { chunks: [], reactionEmoji: null };
   let lastLoggedPlan: BurstPlan = { chunks: [], reactionEmoji: null };
   let lastLoggedChunkLength = 0;
   let sendChain = Promise.resolve();
@@ -293,6 +295,8 @@ export async function executeStreamedBurstPlan(options: {
   };
 
   const flushReadyChunks = (force = false) => {
+    // A partial object may still become silence or a reaction; only deliver a validated plan.
+    if (!finalPlanResolved) return;
     const now = Date.now();
     for (let index = 0; index < latestPlan.chunks.length; index += 1) {
       if (finalizedChunkIndexes.has(index)) {
@@ -375,7 +379,7 @@ export async function executeStreamedBurstPlan(options: {
           }
 
           const previousPlan = latestPlan;
-          latestPlan = coercePartialBurstPlan(partial, options.maxBurstMessages);
+          latestPlan = partialDeliveryPlan(partial, options.maxBurstMessages);
           armStreamIdleTimer(
             latestPlan.chunks.length > 0 ? "awaiting_next_chunk" : "awaiting_first_chunk",
           );
@@ -640,6 +644,7 @@ export function resolveChunkTypingStartedAt(options: {
 }
 
 function wait(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => {
       cleanup();
@@ -660,29 +665,6 @@ function wait(ms: number, signal: AbortSignal) {
   });
 }
 
-function coercePartialBurstPlan(partial: unknown, maxBurstMessages: number): BurstPlan {
-  if (!partial || typeof partial !== "object") {
-    return { chunks: [], reactionEmoji: null };
-  }
-
-  const source = partial as {
-    chunks?: Array<{ text?: string }>;
-    reactionEmoji?: string | null;
-  };
-
-  const chunks = (source.chunks ?? [])
-    .map((chunk) => ({
-      text: (chunk?.text ?? "").trim().slice(0, 1_900),
-    }))
-    .filter((chunk) => chunk.text.length > 0)
-    .slice(0, maxBurstMessages);
-
-  return {
-    chunks,
-    reactionEmoji: source.reactionEmoji ?? null,
-  };
-}
-
 async function sendChunkWhenTypingBudgetMet(options: {
   chunk: { text: string };
   startedAt: number;
@@ -701,7 +683,7 @@ async function sendChunkWhenTypingBudgetMet(options: {
 }) {
   const typingMs = estimateTypingMs(options.chunk.text);
   const elapsed = Date.now() - options.startedAt;
-  const remainder = Math.max(0, typingMs - elapsed);
+  const remainder = responsePause({ text: options.chunk.text, isFirst: options.isFirst, elapsedMs: elapsed, variation: Math.random() });
 
   frankDebug("executor", "chunk_timing", {
     chunk: options.chunk,
@@ -724,6 +706,9 @@ async function sendChunkWhenTypingBudgetMet(options: {
   if (remainder > 0) {
     await wait(remainder, options.signal);
   }
+
+  await waitForTurn(options.snapshot.channelId,
+    (options.snapshot.focusMessages ?? []).map((message) => message.authorId), options.signal);
 
   if (options.beforeSendChunk) {
     await options.beforeSendChunk({

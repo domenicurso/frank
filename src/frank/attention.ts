@@ -1,231 +1,45 @@
-import { classifyAttentionWithModel } from "@/frank/processors";
-import { frankDebug } from "@/frank/debug";
-import type {
-  AttentionDecision,
-  ChannelRuntimeProjection,
-  FrankGuildSettings,
-  VisibleMessage,
-} from "@/frank/types";
+import { assessAttention } from "@/frank/attentionClassifier";
+import { decideAssessedAttention } from "@/frank/attentionAssessment";
+import type { AttentionDecision, ChannelRuntimeProjection, FrankGuildSettings, VisibleMessage } from "@/frank/types";
 
-function isReplyToBot(
-  runtime: ChannelRuntimeProjection,
-  message: VisibleMessage,
-  settings: FrankGuildSettings,
-) {
-  if (!settings.allowedReplies || !message.replyToMessageId) return false;
-  return message.replyToMessageId === runtime.lastBotMessageId;
-}
-
-function hasRecentBotContext(runtime: ChannelRuntimeProjection) {
-  if (!runtime.lastBotSentAt) return false;
-  return Date.now() - new Date(runtime.lastBotSentAt).getTime() < 2 * 60 * 1000;
-}
-
-function getSameAuthorTail(
-  runtime: ChannelRuntimeProjection,
-  latestMessage: VisibleMessage,
-) {
-  const tail: VisibleMessage[] = [];
-
-  for (let index = runtime.visibleMessages.length - 1; index >= 0; index -= 1) {
-    const message = runtime.visibleMessages[index]!;
-    if (message.authorId !== latestMessage.authorId || message.fromBot) {
-      break;
-    }
-    tail.unshift(message);
-  }
-
-  return tail;
-}
-
-function hasDirectedBurstTail(
-  runtime: ChannelRuntimeProjection,
-  latestMessage: VisibleMessage,
-  settings: FrankGuildSettings,
-) {
-  const tail = getSameAuthorTail(runtime, latestMessage);
-
-  return tail.some(
-    (message) =>
-      (settings.allowedMentions && message.mentionsBot) ||
-      isReplyToBot(runtime, message, settings),
-  );
+function decision(message: VisibleMessage | null, reason: AttentionDecision["reason"], respond: boolean): AttentionDecision {
+  return { shouldRespond: respond, reason, targetMessageId: message?.id ?? null, opportunismScore: respond ? 1 : 0 };
 }
 
 export function decideAttention(
   runtime: ChannelRuntimeProjection,
-  latestMessage: VisibleMessage | null,
+  message: VisibleMessage | null,
   settings: FrankGuildSettings,
   botUserId: string,
 ): AttentionDecision {
-  if (!settings.enabled || !latestMessage) {
-    const decision: AttentionDecision = {
-      shouldRespond: false,
-      reason: "disabled",
-      targetMessageId: latestMessage?.id ?? null,
-      opportunismScore: 0,
-    };
-    frankDebug("attention", "heuristic.output", decision);
-    return decision;
+  if (!settings.enabled || !message || message.fromBot) return decision(message, "disabled", false);
+  if (settings.allowedMentions && message.mentionsBot) return decision(message, "direct_mention", true);
+  const replied = runtime.visibleMessages.find((item) => item.id === message.replyToMessageId);
+  if (settings.allowedReplies && (message.repliesToBot || replied?.fromBot ||
+      (message.replyToMessageId !== null && message.replyToMessageId === runtime.lastBotMessageId))) {
+    return decision(message, "reply_to_bot", true);
   }
-
-  const directMention = settings.allowedMentions && latestMessage.mentionsBot;
-
-  if (directMention) {
-    const decision: AttentionDecision = {
-      shouldRespond: true,
-      reason: "direct_mention",
-      targetMessageId: latestMessage.id,
-      opportunismScore: 1,
-    };
-    frankDebug("attention", "heuristic.output", {
-      input: {
-        latestMessageId: latestMessage.id,
-        content: latestMessage.content,
-        mentionsBot: latestMessage.mentionsBot,
-      },
-      decision,
-    });
-    return decision;
+  const tail: VisibleMessage[] = [];
+  for (const item of [...runtime.visibleMessages].reverse()) {
+    if (item.authorId !== message.authorId || item.authorId === botUserId) break;
+    if (Date.parse(message.createdAt) - Date.parse(item.createdAt) > 10_000) break;
+    tail.push(item);
   }
-
-  if (isReplyToBot(runtime, latestMessage, settings)) {
-    const decision: AttentionDecision = {
-      shouldRespond: true,
-      reason: "reply_to_bot",
-      targetMessageId: latestMessage.id,
-      opportunismScore: 1,
-    };
-    frankDebug("attention", "heuristic.output", {
-      input: {
-        latestMessageId: latestMessage.id,
-        replyToMessageId: latestMessage.replyToMessageId,
-        lastBotMessageId: runtime.lastBotMessageId,
-      },
-      decision,
-    });
-    return decision;
-  }
-
-  if (hasDirectedBurstTail(runtime, latestMessage, settings)) {
-    const decision: AttentionDecision = {
-      shouldRespond: true,
-      reason: "continuation",
-      targetMessageId: latestMessage.id,
-      opportunismScore: 1,
-    };
-    frankDebug("attention", "heuristic.output", {
-      input: {
-        latestMessageId: latestMessage.id,
-        content: latestMessage.content,
-        burstTail: getSameAuthorTail(runtime, latestMessage).map((message) => ({
-          id: message.id,
-          content: message.content,
-          mentionsBot: message.mentionsBot,
-          replyToMessageId: message.replyToMessageId,
-        })),
-      },
-      decision,
-    });
-    return decision;
-  }
-
-  if (
-    hasRecentBotContext(runtime) &&
-    latestMessage.authorId !== botUserId &&
-    runtime.visibleMessages
-      .slice(-6)
-      .some((message) => message.authorId === botUserId)
-  ) {
-    const decision: AttentionDecision = {
-      shouldRespond: true,
-      reason: "continuation",
-      targetMessageId: latestMessage.id,
-      opportunismScore: 0.8,
-    };
-    frankDebug("attention", "heuristic.output", {
-      input: {
-        latestMessageId: latestMessage.id,
-        content: latestMessage.content,
-        recentVisibleMessages: runtime.visibleMessages.slice(-6),
-      },
-      decision,
-    });
-    return decision;
-  }
-
-  if (
-    settings.cooldownSeconds > 0 &&
-    runtime.lastBotSentAt &&
-    Date.now() - new Date(runtime.lastBotSentAt).getTime() <
-      settings.cooldownSeconds * 1_000
-  ) {
-    const decision: AttentionDecision = {
-      shouldRespond: false,
-      reason: "cooldown",
-      targetMessageId: latestMessage.id,
-      opportunismScore: 0,
-    };
-    frankDebug("attention", "heuristic.output", {
-      input: {
-        latestMessageId: latestMessage.id,
-        content: latestMessage.content,
-      },
-      decision,
-    });
-    return decision;
-  }
-  const decision: AttentionDecision = {
-    shouldRespond: false,
-    reason: "insufficient_signal",
-    targetMessageId: latestMessage.id,
-    opportunismScore: 0,
-  };
-  frankDebug("attention", "heuristic.output", {
-    input: {
-      latestMessageId: latestMessage.id,
-      content: latestMessage.content,
-    },
-    decision,
-  });
-  return decision;
+  if (tail.some((item) => (settings.allowedMentions && item.mentionsBot) ||
+      (settings.allowedReplies && item.repliesToBot))) return decision(message, "continuation", true);
+  const sinceBot = runtime.lastBotSentAt ? Date.now() - Date.parse(runtime.lastBotSentAt) : Infinity;
+  return decision(message, sinceBot < settings.cooldownSeconds * 1_000 ? "cooldown" : "insufficient_signal", false);
 }
 
 export async function decideAttentionWithClassifier(
   runtime: ChannelRuntimeProjection,
-  latestMessage: VisibleMessage | null,
+  message: VisibleMessage | null,
   settings: FrankGuildSettings,
   botUserId: string,
 ): Promise<AttentionDecision> {
-  const baseDecision = decideAttention(
-    runtime,
-    latestMessage,
-    settings,
-    botUserId,
-  );
-
-  if (
-    !latestMessage ||
-    baseDecision.reason === "direct_mention" ||
-    baseDecision.reason === "reply_to_bot" ||
-    baseDecision.reason === "continuation" ||
-    baseDecision.reason === "cooldown" ||
-    baseDecision.reason === "disabled"
-  ) {
-    return baseDecision;
-  }
-
-  const modelDecision = await classifyAttentionWithModel(
-    runtime,
-    latestMessage,
-    settings,
-  );
-
-  const decision = modelDecision ?? baseDecision;
-  frankDebug("attention", "final.output", {
-    baseDecision,
-    modelDecision,
-    decision,
-  });
-  return decision;
+  const base = decideAttention(runtime, message, settings, botUserId);
+  if (!message || base.shouldRespond || base.reason === "disabled") return base;
+  const facts = await assessAttention({ visibleMessages: runtime.visibleMessages, focusMessages: [message] }, new AbortController().signal);
+  const action = decideAssessedAttention({ assessment: facts, settings, coolingDown: base.reason === "cooldown" });
+  return decision(message, action === "respond" ? "continuation" : "insufficient_signal", action === "respond");
 }

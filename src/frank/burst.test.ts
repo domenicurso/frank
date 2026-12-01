@@ -21,13 +21,13 @@ describe("validateBurstPlan", () => {
     expect(plan.reactionEmoji).toBe("🔥");
   });
 
-  test("falls back to placeholder when every chunk is empty", () => {
+  test("preserves silence when every chunk is empty", () => {
     const plan = validateBurstPlan({
       chunks: [{ text: "   " }, { text: "" }],
       reactionEmoji: null,
     });
 
-    expect(plan.chunks).toEqual([{ text: "..." }]);
-    expect(plan.reactionEmoji).toBeUndefined();
+    expect(plan.chunks).toEqual([]);
+    expect(plan.reactionEmoji).toBeNull();
   });
 });

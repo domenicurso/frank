@@ -1,3 +1,5 @@
+import { clearHumanTyping } from "@/frank/turnTaking";
+import { resolveDiscordReply } from "@/frank/discordReply";
 import { client } from "@/client";
 import { frankDebug } from "@/frank/debug";
 import { getFrankGuildSettings, isFrankChannelAllowed } from "@/frank/config";
@@ -99,24 +101,6 @@ function collectMentionedChannels(message: Message) {
   }));
 }
 
-function collectReplyPreview(message: Message) {
-  const replyToMessageId = message.reference?.messageId;
-  if (!replyToMessageId || !("messages" in message.channel)) {
-    return null;
-  }
-
-  const replied = message.channel.messages.cache.get(replyToMessageId);
-  if (!replied) {
-    return null;
-  }
-
-  return {
-    authorName: replied.member?.displayName || replied.author.username,
-    authorUsername: replied.author.username,
-    content: replied.content,
-  };
-}
-
 function collectMediaAttachments(message: Message) {
   const media = [...message.attachments.values()].map((attachment) => ({
     name: attachment.name ?? "attachment",
@@ -164,6 +148,7 @@ function guessMediaTypeFromUrl(url: string) {
 export async function ingestMessageCreate(message: Message) {
   if (!message.guild || message.author.bot || !message.channel.isTextBased()) return;
 
+  clearHumanTyping(message.channel.id, message.author.id);
   const settings = await getFrankGuildSettings(message.guild.id);
   if (!settings.enabled) return;
   if (!(await isFrankChannelAllowed(message.guild.id, message.channel.id))) return;
@@ -171,7 +156,13 @@ export async function ingestMessageCreate(message: Message) {
     message.mentions.users.has(client.user?.id ?? "") || hasDirectNameMention(message);
   const mentionedUsers = collectMentionedUsers(message);
   const mentionedChannels = collectMentionedChannels(message);
-  const replyPreview = collectReplyPreview(message);
+  const replied = await resolveDiscordReply(message);
+  const replyPreview = replied ? {
+    authorId: replied.author.id,
+    authorName: replied.member?.displayName || replied.author.username,
+    authorUsername: replied.author.username,
+    content: replied.content,
+  } : null;
   const attachments = collectMediaAttachments(message);
 
   const event: DiscordEvent = {
@@ -185,7 +176,7 @@ export async function ingestMessageCreate(message: Message) {
     authorUsername: message.author.username,
     content: message.content,
     mentionsBot,
-    repliesToBot: message.mentions.repliedUser?.id === client.user?.id,
+    repliesToBot: replied?.author.id === client.user?.id || message.mentions.repliedUser?.id === client.user?.id,
     mentionsUserIds: [...message.mentions.users.keys()],
     mentionedUsers,
     mentionedChannels,

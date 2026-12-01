@@ -1,19 +1,8 @@
+import { renderConversation } from "@/frank/conversationContext";
+import { renderSharedGifs } from "@/frank/sharedGifs";
 import { CHARACTER_SYSTEM_PROMPT } from "@/frank/characterVoice";
-import { renderTokenGuide, renderVisibleMessage } from "@/frank/messageContext";
+import { renderTokenGuide } from "@/frank/messageContext";
 import type { ResponseSnapshot } from "@/frank/types";
-
-function renderVisibleMessages(snapshot: ResponseSnapshot) {
-  const focusIds = new Set((snapshot.focusMessages ?? []).map((message) => message.id));
-  const roomMessages = snapshot.visibleMessages.filter((message) => !focusIds.has(message.id));
-
-  if (roomMessages.length === 0) {
-    return "No extra room context.";
-  }
-
-  return roomMessages
-    .map((message) => renderVisibleMessage(message, snapshot.visibleMessages))
-    .join("\n");
-}
 
 function renderMemory(snapshot: ResponseSnapshot) {
   if (snapshot.memory.length === 0) {
@@ -36,18 +25,6 @@ function renderPendingIntent(snapshot: ResponseSnapshot) {
     "- You should use it to shape the continuation of your message, but do not copy it blindly",
     ...pendingIntent.remainingChunks.map((chunk) => `- ${chunk}`),
   ].join("\n");
-}
-
-function renderFocusMessages(snapshot: ResponseSnapshot) {
-  const focusMessages = snapshot.focusMessages ?? [];
-
-  if (focusMessages.length === 0) {
-    return "No specific focused message.";
-  }
-
-  return focusMessages
-    .map((message) => renderVisibleMessage(message, snapshot.visibleMessages))
-    .join("\n");
 }
 
 function renderFocusEvents(snapshot: ResponseSnapshot) {
@@ -80,47 +57,30 @@ export function buildCharacterSystemPrompt(): string {
   return CHARACTER_SYSTEM_PROMPT;
 }
 
-export function buildCharacterUserPrompt(snapshot: ResponseSnapshot) {
-  return `Concern reason: ${snapshot.attentionDecision.reason}
+export function buildCharacterUserPrompt(snapshot: ResponseSnapshot): string {
+  return `Current time: ${new Date().toISOString()}
+Reply anchor: ${snapshot.anchorMessageId ?? "none"}
+Trigger: ${snapshot.attentionDecision.reason}
 
-Current asks:
-${renderFocusMessages(snapshot)}
+Chronological conversation (trigger messages are marked):
+${renderConversation(snapshot)}
 
-Trigger activity:
+Edits, deletions, and reactions:
 ${renderFocusEvents(snapshot)}
 
-Reply anchor:
-- Reply visibly to message id: ${snapshot.anchorMessageId ?? "none"}
-- The reply target is separate from the broader concern set above.
-
-Relevant profile memory:
+Relevant memory:
 ${renderMemory(snapshot)}
 
-Interrupted draft:
+Abandoned draft:
 ${renderPendingIntent(snapshot)}
 
-Humanized tokens:
+Mention tokens:
 ${renderTokenGuide(snapshot)}
 
-Visual note:
-- Recent image/gif attachments may be attached below this text as model-visible image inputs.
-- If the chat asks what is in an image, answer from the image when possible.
+Available GIFs shared in this room:
+${renderSharedGifs(snapshot)}
 
-Room context:
-${renderVisibleMessages(snapshot)}
-
-Before returning JSON, choose the most natural response type:
-- direct answer
-- quick reaction
-- clarification question
-- joke
-- help response
-- acknowledge an edit, delete, or reaction
-- continuation of interrupted thought
-
-Do not explain that choice.
-
-Return JSON with:
-- chunks: array of { "text": string }
-- reactionEmoji?: string | null`;
+Choose action respond, react, or ignore. Use empty chunks for silence or a reaction alone.
+For a GIF, choose a gifId from the available list or null; never invent a GIF URL.
+Return action, chunks, reactionEmoji (or null), and gifId (or null).`;
 }

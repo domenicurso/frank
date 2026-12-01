@@ -1,3 +1,8 @@
+import { hydrateConversation } from "@/frank/discordContext";
+import { retrieveArchivedGifs } from "@/frank/gifLibrary";
+import { assessSettledTurn, isAttentionCandidate } from "@/frank/activation";
+import { waitForTurn } from "@/frank/turnTaking";
+import { setTimeout as settleWait } from "node:timers/promises";
 import { client } from "@/client";
 import {
   FRANK_BACKGROUND_JOB_CLAIM_BATCH,
@@ -198,10 +203,11 @@ function shouldRetryConcern(reason: InvalidationReason | undefined) {
 }
 
 function shouldRetryEmptyGenerationResult(options: {
-  plan: { chunks: Array<{ text: string }>; reactionEmoji?: string | null } | null;
+  plan: { chunks: Array<{ text: string }>; reactionEmoji?: string | null; action?: string } | null;
   sentMessageCount: number;
 }) {
   return (
+    !options.plan?.action &&
     options.sentMessageCount === 0 &&
     (options.plan?.chunks.length ?? 0) === 0 &&
     !options.plan?.reactionEmoji
@@ -246,11 +252,11 @@ function getSettleDelayMs(
   event: Extract<DiscordEvent, { type: "message_create" }>,
 ) {
   if (event.repliesToBot) {
-    return 250;
+    return 700;
   }
 
   if (event.mentionsBot && !isBareSummonContent(event.content)) {
-    return 250;
+    return 700;
   }
 
   return FRANK_BURST_SETTLE_MS;
@@ -294,10 +300,12 @@ async function decideConcern(
     };
   }
 
-  if (existingLane) {
+  const runtime = await getChannelRuntime(event.guildId, event.channelId);
+  const settings = await getFrankGuildSettings(event.guildId);
+  if (existingLane || isAttentionCandidate(runtime, settings)) {
     return {
-      action: "merge_into_lane",
-      laneKey: existingLane.laneKey,
+      action: existingLane ? "merge_into_lane" : "queue_new_concern",
+      laneKey: existingLane?.laneKey ?? sameAuthorLaneKey(event.authorId),
       reasonCode: "continuation",
       settleAt,
     };
@@ -330,7 +338,7 @@ async function enqueueLaneGenerate(
       channelId: concern.channelId,
       laneKey: lane.laneKey,
       concernId: concern.id,
-      dedupeKey: `generate:${concern.id}:attempt:${concern.attemptCount}`,
+      dedupeKey: `generate:${concern.id}:attempt:${concern.attemptCount}:revision:${concern.updatedAt}`,
       availableAt,
     },
   );
@@ -777,98 +785,6 @@ async function handleConcernMutation(
   }
 }
 
-async function handleReactionAddConcern(
-  event: Extract<DiscordEvent, { type: "reaction_add" }>,
-) {
-  const concerns = await listRelevantConcernsForMessage(
-    event.guildId,
-    event.channelId,
-    event.messageId,
-    { includeSent: true },
-  );
-
-  if (concerns.length === 0) {
-    const runtime = await getChannelRuntime(event.guildId, event.channelId);
-    const targetMessage = runtime.visibleMessages.find(
-      (message) => message.id === event.messageId,
-    );
-    if (!targetMessage?.fromBot) {
-      return;
-    }
-
-    const existingLane = await getDefaultRelevantLaneForAuthor(
-      event.guildId,
-      event.channelId,
-      event.userId,
-    );
-    const lane = await upsertLane({
-      guildId: event.guildId,
-      channelId: event.channelId,
-      laneKey: existingLane?.laneKey ?? sameAuthorLaneKey(event.userId),
-      authorId: event.userId,
-      replyRootMessageId: existingLane?.replyRootMessageId ?? null,
-      status: existingLane?.status ?? "idle",
-      activeConcernId: existingLane?.activeConcernId ?? null,
-      activeTurnId: existingLane?.activeTurnId ?? null,
-      lastHumanActivityAt: event.createdAt,
-    });
-    const concern = await createConcern({
-      guildId: event.guildId,
-      channelId: event.channelId,
-      laneKey: lane.laneKey,
-      sourceEventIds: [event.eventKey],
-      sourceMessageIds: [event.messageId],
-      focusAuthorId: event.userId,
-      anchorMessageId: event.messageId,
-      status: "queued",
-      reasonCode: "reaction_added",
-    });
-
-    if (!lane.activeConcernId || lane.status === "idle") {
-      await activateConcern(lane, concern, event.createdAt, new Date());
-    } else {
-      await queueFollowup(lane);
-    }
-    return;
-  }
-
-  for (const concern of concerns) {
-    const lane = await getLane(event.guildId, event.channelId, concern.laneKey);
-    if (!lane) {
-      continue;
-    }
-
-    const successor = await createConcern({
-      guildId: concern.guildId,
-      channelId: concern.channelId,
-      laneKey: concern.laneKey,
-      sourceEventIds: appendUnique(concern.sourceEventIds, event.eventKey),
-      sourceMessageIds:
-        concern.sourceMessageIds.length > 0
-          ? concern.sourceMessageIds
-          : [event.messageId],
-      focusAuthorId: event.userId,
-      anchorMessageId: concern.anchorMessageId ?? event.messageId,
-      status: "queued",
-      reasonCode: "reaction_added",
-    });
-
-    if (concern.status === "sent") {
-      await updateConcern(concern.id, {
-        supersededByConcernId: successor.id,
-      });
-      if (lane.status === "idle" && !lane.activeConcernId) {
-        await activateConcern(lane, successor, event.createdAt, new Date());
-      } else {
-        await queueFollowup(lane);
-      }
-      continue;
-    }
-
-    await queueFollowup(lane);
-  }
-}
-
 export function startFrankWorker() {
   if (queueIntervals.size > 0) {
     return;
@@ -1068,8 +984,7 @@ async function handleLaneUpdate(
     event.type === "message_delete"
   ) {
     await handleConcernMutation(event);
-  } else if (event.type === "reaction_add") {
-    await handleReactionAddConcern(event);
+
   }
 
   frankDebug("worker", "lane_update.output", {
@@ -1187,9 +1102,11 @@ async function handleLaneGenerate(
   }
 
   const settings = await getFrankGuildSettings(payload.guildId);
-  const runtime = await getChannelRuntime(payload.guildId, payload.channelId);
+  await waitForTurn(payload.channelId, [resolvedConcern.focusAuthorId], signal);
+  const runtime = await hydrateConversation(await getChannelRuntime(payload.guildId, payload.channelId), signal);
+  resolvedConcern = (await getConcern(resolvedConcern.id)) ?? resolvedConcern;
   const compact = resolvedConcern.attemptCount > 0;
-  const snapshot = await buildResponseSnapshot({
+  let snapshot = await buildResponseSnapshot({
     runtime,
     concern: resolvedConcern,
     lane: resolvedLane,
@@ -1197,8 +1114,30 @@ async function handleLaneGenerate(
     compact,
   });
 
+  if (snapshot) {
+    let action = await assessSettledTurn({ snapshot, settings, runtime, signal });
+    if (action === "wait") {
+      await settleWait(1200, undefined, { signal });
+      snapshot = await buildResponseSnapshot({
+        runtime: await getChannelRuntime(payload.guildId, payload.channelId),
+        concern: (await getConcern(resolvedConcern.id)) ?? resolvedConcern,
+        lane: resolvedLane, settings, compact,
+      });
+      action = snapshot ? await assessSettledTurn({ snapshot, settings, runtime, signal }) : "ignore";
+    }
+    if (action !== "respond") snapshot = null;
+  }
+
+  const freshConcern = await getConcern(resolvedConcern.id);
+  const freshLane = await getLane(payload.guildId, payload.channelId, payload.laneKey);
+  if (freshLane?.activeConcernId !== resolvedConcern.id || freshConcern?.status !== "queued") return;
+  if (freshConcern.updatedAt !== resolvedConcern.updatedAt) {
+    await enqueueLaneGenerate(freshConcern, freshLane, new Date(Date.now() + FRANK_BURST_SETTLE_MS));
+    return;
+  }
+
   if (!snapshot) {
-    await updateConcern(resolvedConcern.id, { status: "cancelled" });
+    await updateConcern(resolvedConcern.id, { status: "dismissed" });
     await upsertLane({
       guildId: resolvedLane.guildId,
       channelId: resolvedLane.channelId,
@@ -1212,6 +1151,8 @@ async function handleLaneGenerate(
     await queueFollowup(resolvedLane);
     return;
   }
+
+  snapshot.sharedGifs = await retrieveArchivedGifs(snapshot);
 
   await updateConcern(resolvedConcern.id, {
     status: "generating",
@@ -1479,6 +1420,18 @@ async function handleLaneGenerate(
     }
   }
 
+  if (result.sentMessageIds.length === 0) {
+    await updateTurn(turn.id, { status: "sent", plannedChunks: [], sentChunkCount: 0, pendingIntentContext: null });
+    await updateConcern(resolvedConcern.id, { status: "dismissed" });
+    await upsertLane({
+      guildId: resolvedLane.guildId, channelId: resolvedLane.channelId,
+      laneKey: resolvedLane.laneKey, authorId: resolvedLane.authorId,
+      status: "idle", activeConcernId: null, activeTurnId: null,
+    });
+    await queueFollowup(resolvedLane);
+    return;
+  }
+
   const sentAt = new Date().toISOString();
   const freshRuntime = await getChannelRuntime(
     payload.guildId,
@@ -1492,7 +1445,7 @@ async function handleLaneGenerate(
     client.user?.globalName ?? client.user?.username ?? "Frank",
     client.user?.username ?? "frank",
   );
-  await saveChannelRuntime(nextRuntime);
+  if (result.sentMessages.length > 0) await saveChannelRuntime(nextRuntime);
   await recordLaneSent({
     guildId: payload.guildId,
     channelId: payload.channelId,

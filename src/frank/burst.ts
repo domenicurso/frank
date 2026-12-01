@@ -20,11 +20,6 @@ export function validateBurstPlan(
       text: chunk.text.slice(0, 1_900),
     }));
 
-  if (chunks.length === 0) {
-    return {
-      chunks: [{ text: "..." }],
-    };
-  }
 
   return {
     chunks,

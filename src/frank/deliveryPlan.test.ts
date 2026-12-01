@@ -1,0 +1,40 @@
+import { expect, test } from "bun:test";
+import { partialDeliveryPlan, resolveDeliveryPlan } from "@/frank/deliveryPlan";
+import { conversationMessage, conversationSnapshot } from "@/frank/conversationTestFixtures";
+import { conversationMessages, renderConversation } from "@/frank/conversationContext";
+import { availableSharedGifs, collectSharedGifs, isSharedGifUrl } from "@/frank/sharedGifs";
+
+test("ignore and reaction-only decisions discard text without inventing a placeholder", () => {
+  const snapshot = conversationSnapshot();
+  const value = { action: "ignore" as const, chunks: [{ text: "discard me" }], reactionEmoji: "😭", gifId: null };
+  expect(resolveDeliveryPlan({ value, snapshot, maxMessages: 5 })).toEqual({ action: "ignore", chunks: [], reactionEmoji: null });
+  expect(resolveDeliveryPlan({ value: { ...value, action: "react" }, snapshot, maxMessages: 5 }))
+    .toEqual({ action: "react", chunks: [], reactionEmoji: "😭" });
+  expect(partialDeliveryPlan({ chunks: [{ text: "provisional" }] }, 5).chunks).toEqual([]);
+});
+
+test("GIF-only responses use a saved candidate and unknown ids cannot create links", () => {
+  const snapshot = conversationSnapshot();
+  snapshot.sharedGifs = [{ id: "old-speed", label: "speed ohio respect", url: "https://klipy.com/gifs/speed-ishowspeed-73" }];
+  const value = { action: "respond" as const, chunks: [], reactionEmoji: null, gifId: "old-speed" };
+  expect(resolveDeliveryPlan({ value, snapshot, maxMessages: 1 }).chunks).toEqual([{ text: "https://klipy.com/gifs/speed-ishowspeed-73" }]);
+  expect(resolveDeliveryPlan({ value: { ...value, gifId: "invented" }, snapshot, maxMessages: 1 }).chunks).toEqual([]);
+  expect(availableSharedGifs(snapshot)).toHaveLength(1);
+});
+
+test("collects actual shared GIFs and rejects lookalike hosts", () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages.push(conversationMessage({ id: "gif", content: "https://tenor.com/view/speed-123" }));
+  expect(collectSharedGifs(snapshot).map((gif) => gif.url)).toEqual(["https://tenor.com/view/speed-123"]);
+  expect(isSharedGifUrl("https://tenor.com.evil.example/view/123")).toBe(false);
+  expect(isSharedGifUrl("https://evil.example/image.gif")).toBe(false);
+});
+
+test("merged focus messages appear once in chronology and retain the Frank speaker marker", () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages.reverse();
+  expect(conversationMessages(snapshot).map((message) => message.id)).toEqual(["frank", "human"]);
+  const transcript = renderConversation(snapshot);
+  expect(transcript.indexOf("[Frank, context]")).toBeLessThan(transcript.indexOf("[human, trigger]"));
+  expect(transcript.match(/youre so forced/g)).toHaveLength(1);
+});

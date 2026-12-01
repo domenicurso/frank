@@ -1,11 +1,10 @@
+import { conversationMessages } from "@/frank/conversationContext";
 import type { ModelMessage } from "ai";
 import { streamObject } from "ai";
-import z from "zod";
 
-import { validateBurstPlan } from "@/frank/burst";
+import { deliveryPlanSchema, resolveDeliveryPlan } from "@/frank/deliveryPlan";
 import {
   FRANK_CHARACTER_TIMEOUT_MS,
-  FRANK_MAX_BURST_MESSAGES,
 } from "@/frank/constants";
 import { frankDebug } from "@/frank/debug";
 import { summarizeBurstPlan, summarizeSnapshot } from "@/frank/debugView";
@@ -16,20 +15,6 @@ import {
   buildCharacterUserPrompt,
 } from "@/frank/prompt";
 import type { ResponseSnapshot } from "@/frank/types";
-
-const burstPlanSchema = z.object({
-  chunks: z
-    .array(
-      z.object({
-        text: z.string().optional().default(""),
-        pauseMs: z.number().int().min(0).max(4_000).optional(),
-      }),
-    )
-    .max(FRANK_MAX_BURST_MESSAGES)
-    .optional()
-    .default([]),
-  reactionEmoji: z.string().max(24).nullable().optional(),
-});
 
 const MAX_MEDIA_PARTS = 2;
 
@@ -50,37 +35,11 @@ function inferContentType(attachment: { name: string; contentType?: string }) {
   return "unknown";
 }
 
-function shouldAttachVisuals(snapshot: ResponseSnapshot) {
-  const focusText = (snapshot.focusMessages ?? [])
-    .map((message) => message.content.toLowerCase())
-    .join(" ");
-
-  if (!focusText) {
-    return false;
-  }
-
-  return [
-    "image",
-    "gif",
-    "pic",
-    "picture",
-    "photo",
-    "screenshot",
-    "see",
-    "look",
-    "watch",
-    "what is this",
-  ].some((phrase) => focusText.includes(phrase));
-}
-
 function collectRecentVisualMedia(snapshot: ResponseSnapshot) {
-  if (!shouldAttachVisuals(snapshot)) {
-    return [];
-  }
-
-  const messages = snapshot.focusMessages?.length
-    ? snapshot.focusMessages
-    : snapshot.visibleMessages;
+  const focusIds = new Set((snapshot.focusMessages ?? []).map((message) => message.id));
+  const replyIds = new Set((snapshot.focusMessages ?? []).map((message) => message.replyToMessageId));
+  const messages = conversationMessages(snapshot).sort((a, b) =>
+    Number(focusIds.has(a.id) || replyIds.has(a.id)) - Number(focusIds.has(b.id) || replyIds.has(b.id)));
 
   const media = messages
     .flatMap((message) =>
@@ -175,7 +134,8 @@ export function createBurstPlanStream(
     model: openrouter(FRANK_CHARACTER_MODEL, {
       structuredOutputs: { strict: true },
     }),
-    schema: burstPlanSchema,
+    schema: deliveryPlanSchema,
+    maxRetries: 0,
     temperature: 0.8,
     system: systemPrompt,
     abortSignal:
@@ -189,7 +149,7 @@ export function createBurstPlanStream(
 
   return Object.assign(result, {
     finalPlan: result.object.then((object) => {
-      const plan = validateBurstPlan(object, maxBurstMessages);
+      const plan = resolveDeliveryPlan({ value: object, snapshot, maxMessages: maxBurstMessages });
       frankDebug("character", "stream.output", {
         rawObject: summarizeBurstPlan(plan),
         finalPlan: summarizeBurstPlan(plan),
