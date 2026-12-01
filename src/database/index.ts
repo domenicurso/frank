@@ -1,3 +1,4 @@
+import { prepareSqliteStorage } from "./storage";
 import { prepareFrankSchemaForHardCutover } from "@/frank/queueStore";
 import { initializeFrankModels } from "@/frank/store";
 import chalk from "chalk";
@@ -18,7 +19,7 @@ const isDevelopment =
 export const sequelize = isDevelopment
   ? new Sequelize({
       dialect: "sqlite",
-      storage: "database.sqlite",
+      storage: prepareSqliteStorage(process.env),
       logging: false,
       pool: {
         max: 1,
