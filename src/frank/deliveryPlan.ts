@@ -21,7 +21,7 @@ export function resolveDeliveryPlan(options: {
   if (value.action === "ignore") return { action: "ignore", chunks: [], reactionEmoji: null };
   if (value.action === "react") return { action: "react", chunks: [], reactionEmoji: value.reactionEmoji };
   const plan = validateBurstPlan({ ...value, chunks: value.chunks.map(({ text }) =>
-    ({ text: removeGeneratedGifLinks(text) })) }, options.maxMessages);
+    ({ text: sanitizeChatText(text) })) }, options.maxMessages);
   const gif = availableSharedGifs(options.snapshot).find((candidate) => candidate.id === value.gifId);
   if (gif && plan.chunks.length < options.maxMessages) plan.chunks.push({ text: gif.url });
   return { ...plan, action: "respond" };
@@ -30,5 +30,15 @@ export function resolveDeliveryPlan(options: {
 export function partialDeliveryPlan(value: unknown, maxMessages: number): DeliveryPlan {
   const partial = deliveryPlanSchema.partial().safeParse(value);
   if (!partial.success || partial.data.action !== "respond") return { chunks: [] };
-  return validateBurstPlan({ chunks: partial.data.chunks ?? [], reactionEmoji: null }, maxMessages);
+  return validateBurstPlan({ chunks: (partial.data.chunks ?? []).map(({ text }) =>
+    ({ text: sanitizeChatText(text) })), reactionEmoji: null }, maxMessages);
+}
+
+function sanitizeChatText(text: string): string {
+  // Standalone italic blocks are acted-out narration, not Discord dialogue.
+  // Inline emphasis, bold text, and fenced code remain part of the message.
+  return removeGeneratedGifLinks(text).split(/(```[\s\S]*?```)/g)
+    .map((part) => part.startsWith("```") ? part : part
+      .replace(/^\s*(?:\*(?!\*)[^*]+\*|_(?!_)[^_]+_)\s*$/gm, ""))
+    .join("").replace(/\n{3,}/g, "\n\n").trim();
 }

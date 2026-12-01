@@ -76,3 +76,19 @@ test("a shared GIF page wins over Discord's preview image URL", () => {
     attachments: [{ name: "Kendrick preview", contentType: "image/gif", url: "https://media1.tenor.com/m/preview/kendrick.gif" }] }));
   expect(availableSharedGifs(snapshot).map((gif) => gif.url)).toEqual(["https://tenor.com/view/kendrick-gif-123"]);
 });
+
+test("standalone italic narration is discarded before Discord delivery", () => {
+  const snapshot = conversationSnapshot();
+  const value = { action: "respond" as const, reactionEmoji: null, gifId: null,
+    chunks: [{ text: "fine. going quiet.\n\n*stares at you in binary*" }, { text: "_rolls eyes_" }] };
+  expect(resolveDeliveryPlan({ value, snapshot, maxMessages: 3 }).chunks)
+    .toEqual([{ text: "fine. going quiet." }]);
+  expect(partialDeliveryPlan(value, 3).chunks).toEqual([{ text: "fine. going quiet." }]);
+});
+
+test("normal emphasis, code, and separate thoughts survive the narration filter", () => {
+  const snapshot = conversationSnapshot();
+  const chunks = [{ text: "that is *actually* wild" }, { text: "**yes**" }, { text: "```\n*example*\n```" }];
+  const value = { action: "respond" as const, reactionEmoji: null, gifId: null, chunks };
+  expect(resolveDeliveryPlan({ value, snapshot, maxMessages: 3 }).chunks).toEqual(chunks);
+});
