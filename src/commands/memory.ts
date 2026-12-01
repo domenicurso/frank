@@ -15,6 +15,12 @@ export const definition = new SlashCommandBuilder()
   .setName("memory")
   .setDescription("Inspect and correct Frank's memory profiles")
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+  .addSubcommand((subcommand) => subcommand
+    .setName("insert")
+    .setDescription("Add a pinned memory about a user")
+    .addUserOption((option) => option.setName("user").setDescription("User to remember").setRequired(true))
+    .addStringOption((option) => option.setName("content").setDescription("What Frank should remember")
+      .setMinLength(1).setMaxLength(1000).setRequired(true)))
   .addSubcommand((subcommand) =>
     subcommand
       .setName("profile")
