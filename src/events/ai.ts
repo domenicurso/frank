@@ -1,3 +1,4 @@
+import { isUserIgnored } from "@/frank/userIgnores";
 import { ingestMessageCreate } from "@/frank";
 import { frankDebug } from "@/frank/debug";
 import type { Message } from "discord.js";
@@ -37,6 +38,7 @@ export async function execute(message: Message) {
   }
 
   try {
+    if (await isUserIgnored(message.guild.id, message.author.id)) return;
     await ingestMessageCreate(message);
   } catch (error) {
     console.error("[Frank] Error ingesting message:", error);

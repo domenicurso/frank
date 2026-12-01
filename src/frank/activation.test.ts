@@ -1,10 +1,24 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as ignores from "./userIgnores";
 import { z } from "zod";
 import { assessSettledTurn, isAttentionCandidate } from "@/frank/activation";
 import { decideAssessedAttention, type AttentionAssessment } from "@/frank/attentionAssessment";
 import { conversationRuntime, conversationSettings as settings, conversationSnapshot } from "@/frank/conversationTestFixtures";
 
-afterEach(() => { spyOn(globalThis, "fetch").mockRestore(); });
+beforeEach(() => { spyOn(ignores, "isUserIgnored").mockResolvedValue(false); });
+afterEach(() => { spyOn(globalThis, "fetch").mockRestore(); spyOn(ignores, "isUserIgnored").mockRestore(); });
+
+test("ignored users cannot bypass the ignore with a direct mention or reply", async () => {
+  spyOn(ignores, "isUserIgnored").mockResolvedValue(true);
+  const request = spyOn(globalThis, "fetch");
+  for (const reason of ["direct_mention", "reply_to_bot"] as const) {
+    const snapshot = conversationSnapshot();
+    snapshot.attentionDecision.reason = reason;
+    expect(await assessSettledTurn({ snapshot, runtime: conversationRuntime(snapshot), settings,
+      signal: new AbortController().signal })).toBe("ignore");
+  }
+  expect(request).not.toHaveBeenCalled();
+});
 
 const followup: AttentionAssessment = { addressee: "frank", relation: "followup_to_frank", content: "substantive", invitation: "none" };
 

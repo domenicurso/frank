@@ -1,4 +1,5 @@
 import { assessAttention } from "@/frank/attentionClassifier";
+import { isIgnoredSnapshot } from "@/frank/userIgnorePolicy";
 import { decideAssessedAttention, isExplicitlyAddressed } from "@/frank/attentionAssessment";
 import type { ChannelRuntimeProjection, FrankGuildSettings, ResponseSnapshot } from "@/frank/types";
 
@@ -14,6 +15,7 @@ export async function assessSettledTurn(options: {
   signal: AbortSignal;
 }): Promise<"respond" | "ignore" | "wait"> {
   if (!options.settings.enabled) return "ignore";
+  if (await isIgnoredSnapshot(options.snapshot)) return "ignore";
   const reason = options.snapshot.attentionDecision.reason;
   if (reason === "direct_mention" && !options.settings.allowedMentions) return "ignore";
   if (reason === "reply_to_bot" && !options.settings.allowedReplies) return "ignore";

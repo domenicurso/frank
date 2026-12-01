@@ -1,4 +1,5 @@
 import { partialDeliveryPlan, type DeliveryPlan } from "@/frank/deliveryPlan";
+import { assertUserNotIgnored } from "@/frank/userIgnorePolicy";
 import { responsePause, waitForTurn } from "@/frank/turnTaking";
 import { client } from "@/client";
 import { estimateTypingMs } from "@/frank/burst";
@@ -445,6 +446,7 @@ export async function executeStreamedBurstPlan(options: {
           ),
           signal,
         );
+        await assertUserNotIgnored(options.snapshot);
         await raceWithAbortSignal(
           raceWithTimeout(
             anchor.react(latestPlan.reactionEmoji),
@@ -722,6 +724,7 @@ async function sendChunkWhenTypingBudgetMet(options: {
     throw new Error(String(options.signal.reason || "aborted"));
   }
 
+  await assertUserNotIgnored(options.snapshot);
   const discordContent = toDiscordContent(
     options.chunk.text,
     options.snapshot.visibleMessages,
