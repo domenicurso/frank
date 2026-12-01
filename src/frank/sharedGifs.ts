@@ -24,7 +24,12 @@ export function collectSharedGifs(snapshot: ResponseSnapshot): SharedGif[] {
   for (const message of conversationMessages(snapshot)) {
     if (message.fromBot) continue;
     const urls: string[] = message.content.match(/https:\/\/[^\s<>()[\]]+/g) ?? [];
-    for (const attachment of message.attachments ?? []) {
+    // Discord's GIF preview images are not independent share links. Keep the
+    // original page so Discord can reconstruct the native GIF/video embed.
+    const sharedPages = urls.filter((url) => isSharedGifUrl(url) &&
+      ["tenor.com", "www.tenor.com", "giphy.com", "www.giphy.com", "klipy.com", "www.klipy.com"].includes(new URL(url).hostname));
+    if (sharedPages.length) urls.splice(0, urls.length, ...sharedPages);
+    else for (const attachment of message.attachments ?? []) {
       if (attachment.contentType === "image/gif" || isSharedGifUrl(attachment.url)) urls.push(attachment.url);
     }
     for (const url of urls) {

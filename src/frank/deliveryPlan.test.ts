@@ -69,3 +69,10 @@ test("Frank's own GIF output cannot seed the shared library", () => {
     content: "https://media1.tenor.com/m/invented/kendrick.gif" }));
   expect(availableSharedGifs(snapshot)).toEqual([]);
 });
+
+test("a shared GIF page wins over Discord's preview image URL", () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages.push(conversationMessage({ id: "tenor", content: "https://tenor.com/view/kendrick-gif-123",
+    attachments: [{ name: "Kendrick preview", contentType: "image/gif", url: "https://media1.tenor.com/m/preview/kendrick.gif" }] }));
+  expect(availableSharedGifs(snapshot).map((gif) => gif.url)).toEqual(["https://tenor.com/view/kendrick-gif-123"]);
+});
