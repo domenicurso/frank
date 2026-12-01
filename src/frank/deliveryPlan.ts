@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FRANK_MAX_BURST_MESSAGES } from "@/frank/constants";
 import { validateBurstPlan } from "@/frank/burst";
-import { availableSharedGifs } from "@/frank/sharedGifs";
+import { availableSharedGifs, removeGeneratedGifLinks } from "@/frank/sharedGifs";
 import type { BurstPlan, ResponseSnapshot } from "@/frank/types";
 
 export const deliveryPlanSchema = z.object({
@@ -20,7 +20,8 @@ export function resolveDeliveryPlan(options: {
   const { value } = options;
   if (value.action === "ignore") return { action: "ignore", chunks: [], reactionEmoji: null };
   if (value.action === "react") return { action: "react", chunks: [], reactionEmoji: value.reactionEmoji };
-  const plan = validateBurstPlan(value, options.maxMessages);
+  const plan = validateBurstPlan({ ...value, chunks: value.chunks.map(({ text }) =>
+    ({ text: removeGeneratedGifLinks(text) })) }, options.maxMessages);
   const gif = availableSharedGifs(options.snapshot).find((candidate) => candidate.id === value.gifId);
   if (gif && plan.chunks.length < options.maxMessages) plan.chunks.push({ text: gif.url });
   return { ...plan, action: "respond" };

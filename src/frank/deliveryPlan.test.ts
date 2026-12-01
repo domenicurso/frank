@@ -38,3 +38,34 @@ test("merged focus messages appear once in chronology and retain the Frank speak
   expect(transcript.indexOf("[Frank, context]")).toBeLessThan(transcript.indexOf("[human, trigger]"));
   expect(transcript.match(/youre so forced/g)).toHaveLength(1);
 });
+
+test("generated GIF links cannot bypass saved candidate selection", () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages.push(conversationMessage({ id: "gif", content:
+    "[tenor.com/view/kendrick-123](https://tenor.com/view/kendrick-123)" }));
+  const gif = availableSharedGifs(snapshot)[0];
+  expect(gif?.url).toBe("https://tenor.com/view/kendrick-123");
+  const value = { action: "respond" as const, reactionEmoji: null, gifId: gif?.id ?? null,
+    chunks: [{ text: "https://media1.tenor.com/m/invented/kendrick.gif" }, { text: "lol" }] };
+  expect(resolveDeliveryPlan({ value, snapshot, maxMessages: 3 }).chunks).toEqual([
+    { text: "lol" }, { text: "https://tenor.com/view/kendrick-123" },
+  ]);
+  expect(resolveDeliveryPlan({ value: { ...value, gifId: null }, snapshot, maxMessages: 3 }).chunks)
+    .toEqual([{ text: "lol" }]);
+});
+
+test("GIF sanitizing keeps ordinary links and text while removing GIF markdown", () => {
+  const snapshot = conversationSnapshot();
+  const value = { action: "respond" as const, reactionEmoji: null, gifId: null,
+    chunks: [{ text: "lol [this gif](https://media.tenor.com/fake/a.gif)" }, { text: "https://example.com/article" }] };
+  expect(resolveDeliveryPlan({ value, snapshot, maxMessages: 3 }).chunks).toEqual([
+    { text: "lol" }, { text: "https://example.com/article" },
+  ]);
+});
+
+test("Frank's own GIF output cannot seed the shared library", () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages.push(conversationMessage({ id: "fake", fromBot: true,
+    content: "https://media1.tenor.com/m/invented/kendrick.gif" }));
+  expect(availableSharedGifs(snapshot)).toEqual([]);
+});

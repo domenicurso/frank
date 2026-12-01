@@ -22,7 +22,8 @@ export function isSharedGifUrl(value: string): boolean {
 export function collectSharedGifs(snapshot: ResponseSnapshot): SharedGif[] {
   const candidates = new Map<string, SharedGif>();
   for (const message of conversationMessages(snapshot)) {
-    const urls: string[] = message.content.match(/https:\/\/[^\s<>]+/g) ?? [];
+    if (message.fromBot) continue;
+    const urls: string[] = message.content.match(/https:\/\/[^\s<>()[\]]+/g) ?? [];
     for (const attachment of message.attachments ?? []) {
       if (attachment.contentType === "image/gif" || isSharedGifUrl(attachment.url)) urls.push(attachment.url);
     }
@@ -48,4 +49,15 @@ export function availableSharedGifs(snapshot: ResponseSnapshot): SharedGif[] {
 export function renderSharedGifs(snapshot: ResponseSnapshot): string {
   const gifs = availableSharedGifs(snapshot);
   return gifs.length ? gifs.map(({ id, label }) => `${id}: ${label}`).join("\n") : "None available.";
+}
+
+export function removeGeneratedGifLinks(text: string): string {
+  const isGif = (value: string): boolean => {
+    try { return isSharedGifUrl(value) || /\.gif$/i.test(new URL(value).pathname); }
+    catch { return false; }
+  };
+  return text.replace(/\[[^\]]*\]\((https:\/\/[^\s)]+)\)/g,
+    (match, url: string) => isGif(url) ? "" : match)
+    .replace(/https:\/\/[^\s<>()[\]]+/g, (url) => isGif(url) ? "" : url)
+    .replace(/[ \t]+$/gm, "").trim();
 }
