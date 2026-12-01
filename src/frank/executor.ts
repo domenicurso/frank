@@ -352,7 +352,7 @@ export async function executeStreamedBurstPlan(options: {
       reactionsEnabled: options.reactionsEnabled,
     });
 
-    const stream = createBurstPlanStream(
+    const stream = await createBurstPlanStream(
       options.snapshot,
       options.maxBurstMessages,
       { abortSignal: streamAbortSignal },

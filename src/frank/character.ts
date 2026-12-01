@@ -1,3 +1,4 @@
+import { prepareVisualInput } from "@/frank/visualInput";
 import { conversationMessages } from "@/frank/conversationContext";
 import type { ModelMessage } from "ai";
 import { streamObject } from "ai";
@@ -67,46 +68,29 @@ function collectRecentVisualMedia(snapshot: ResponseSnapshot) {
   return media;
 }
 
-function buildCharacterUserMessages(
-  snapshot: ResponseSnapshot,
-): ModelMessage[] {
+async function buildCharacterUserMessages(
+  snapshot: ResponseSnapshot, signal: AbortSignal,
+): Promise<ModelMessage[]> {
   const userPrompt = buildCharacterUserPrompt(snapshot);
   const media = collectRecentVisualMedia(snapshot);
   const userContent: Array<
     | { type: "text"; text: string }
-    | { type: "image"; image: URL; mediaType?: string }
+    | { type: "image"; image: Uint8Array; mediaType: string }
   > = [{ type: "text", text: userPrompt }];
-
-  for (const attachment of media) {
-    userContent.push({
-      type: "text",
-      text: `Recent visual from ${attachment.authorToken}: ${attachment.name}${attachment.content ? ` | message: ${attachment.content}` : ""}`,
-    });
-    if (!attachment.url) {
-      userContent.push({
-        type: "text",
-        text: `Visual was referenced but had no usable URL: ${attachment.name}`,
-      });
-      continue;
-    }
-    try {
-      userContent.push({
-        type: "image",
-        image: new URL(attachment.url),
-        mediaType: attachment.contentType,
-      });
-    } catch {
-      userContent.push({
-        type: "text",
-        text: `Unable to attach visual URL directly: ${attachment.name}`,
-      });
-    }
+  const prepared = await Promise.all(media.map(async (attachment) => ({
+    attachment, image: attachment.url ? await prepareVisualInput(attachment.url, signal) : null,
+  })));
+  for (const { attachment, image } of prepared) {
+    userContent.push({ type: "text", text:
+      `Visual from ${attachment.authorToken}: ${attachment.name}${attachment.content ? ` | message: ${attachment.content}` : ""}` });
+    if (image) userContent.push({ type: "image", image, mediaType: "image/jpeg" });
+    else userContent.push({ type: "text", text: "This visual could not be loaded. Its contents are unknown." });
   }
 
   return [{ role: "user", content: userContent }];
 }
 
-export function createBurstPlanStream(
+export async function createBurstPlanStream(
   snapshot: ResponseSnapshot,
   maxBurstMessages: number,
   options: {
@@ -118,7 +102,8 @@ export function createBurstPlanStream(
   }
 
   const systemPrompt = buildCharacterSystemPrompt();
-  const messages = buildCharacterUserMessages(snapshot);
+  const abortSignal = options.abortSignal ?? AbortSignal.timeout(FRANK_CHARACTER_TIMEOUT_MS);
+  const messages = await buildCharacterUserMessages(snapshot, abortSignal);
   const userPrompt = buildCharacterUserPrompt(snapshot);
 
   frankDebug("character", "stream.input", {
@@ -138,8 +123,7 @@ export function createBurstPlanStream(
     maxRetries: 0,
     temperature: 0.8,
     system: systemPrompt,
-    abortSignal:
-      options.abortSignal ?? AbortSignal.timeout(FRANK_CHARACTER_TIMEOUT_MS),
+    abortSignal,
     messages,
     experimental_repairText: async ({ text, error: _error }) => {
       frankDebug("character", "repair.text", { text });
