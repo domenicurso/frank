@@ -75,3 +75,12 @@ test("a scheduled turn follows its concrete reason rather than answering the old
   const stream = await createBurstPlanStream(conversationSnapshot(), 5, { initiativeReason: "check the download" });
   expect((await stream.finalPlan).chunks).toEqual([{ text: "did that download finish" }]);
 });
+
+test("short reactions and questions remain separate Discord chunks", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "rip\n\ngood luck with that\n\nwhats the class" }, "stop");
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  expect((await stream.finalPlan).chunks).toEqual([
+    { text: "rip" }, { text: "good luck with that" }, { text: "whats the class" },
+  ]);
+});
