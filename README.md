@@ -52,7 +52,7 @@
 
 ## Configuration
 
-Open `/frank` for a private Components V2 panel. Server managers can change conversation behavior, ambient cooldown, channel rules, timed ignores, and follow-ups. Other members see only their own reminder notification preference. `/memory` remains separate for inspecting and editing memory.
+Open `/frank` for a private Components V2 panel. Server managers can change conversation behavior, ambient cooldown, channel rules, timed ignores, and follow-ups. Other members see only their own reminder notification preference. `/memory` opens a separate private memory browser for server managers. Choose a person or Frank, inspect their profile, browse active or forgotten entries, and add, correct, pin, unpin, forget, or restore memories. Edits and profile refreshes commit together; every control rechecks the panel owner and Manage Server permission.
 
 Commands synchronize automatically on startup. `bun run deploy` runs the same synchronization manually; the global registry is canonical, so old overlapping server commands are removed instead of being registered twice.
 

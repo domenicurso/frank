@@ -1,3 +1,4 @@
+import { handleMemoryInteraction } from "@/memory/browser/interactions";
 import { handleConfigInteraction } from "@/configuration/interactions";
 import { client } from "@/client";
 import {
@@ -58,7 +59,10 @@ client.on(Events.InteractionCreate, (interaction) => {
   // The boundary consumes failures because EventEmitter cannot await this task.
   void runDiscordHandler("interactionCreate", async () => {
     if (interaction.isChatInputCommand()) await dispatchCommand(interaction);
-    else await handleConfigInteraction(interaction);
+    else {
+      await handleConfigInteraction(interaction);
+      await handleMemoryInteraction(interaction);
+    }
   });
 });
 client.on(Events.Error, (error) => logError("discord", "Client error", error));

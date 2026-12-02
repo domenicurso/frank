@@ -768,35 +768,6 @@ export async function listProfilesForUsers(
   return profiles.filter(Boolean) as MemoryProfile[];
 }
 
-export async function setMemoryEvidenceState(
-  id: string,
-  action: "pin" | "suppress",
-) {
-  const evidence = await FrankMemoryEvidenceRecord.findByPk(id);
-  if (!evidence) return null;
-
-  if (action === "pin") {
-    evidence.pinned = true;
-  } else {
-    evidence.suppressed = true;
-  }
-
-  await evidence.save();
-  return evidence;
-}
-
-export async function correctMemoryEvidence(id: string, content: string) {
-  const evidence = await FrankMemoryEvidenceRecord.findByPk(id);
-  if (!evidence) return null;
-  evidence.content = content;
-  evidence.pinned = true;
-  evidence.suppressed = false;
-  evidence.salience = Math.max(0.85, evidence.salience);
-  evidence.lastObservedAt = new Date();
-  await evidence.save();
-  return evidence;
-}
-
 function mapEvidenceRecord(record: FrankMemoryEvidenceRecord): MemoryEvidence {
   return {
     id: String(record.id),
