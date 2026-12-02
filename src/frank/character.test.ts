@@ -16,9 +16,10 @@ const requestSchema = z.object({
   response_format: z.unknown().optional(), max_tokens: z.number(), temperature: z.number(),
 });
 
-function serveStream(delta: object, finishReason: string): void {
+function serveStream(delta: object, finishReason: string, inspect?: (body: z.infer<typeof requestSchema>) => void): void {
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const body = requestSchema.parse(JSON.parse(String(init?.body)));
+    inspect?.(body);
     expect(body.response_format).toBeUndefined();
     expect(body.max_tokens).toBe(2048);
     expect(body.temperature).toBe(0.8);
@@ -60,4 +61,17 @@ test("casual punctuation stays sparse while deliberate pauses remain intact", as
     { text: "probably me shutting up honestly" }, { text: "either that or another celtics ring" },
     { text: "wait, you actually did that" },
   ]);
+});
+
+test("a scheduled turn follows its concrete reason rather than answering the old last message", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "did that download finish" }, "stop", (body) => {
+    const last = body.messages.at(-1);
+    expect(last?.role).toBe("user");
+    expect(last?.content).toContain("initiating a follow-up rather than replying");
+    expect(last?.content).toContain("check the download");
+    expect(last?.content).toContain("stay quiet");
+  });
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5, { initiativeReason: "check the download" });
+  expect((await stream.finalPlan).chunks).toEqual([{ text: "did that download finish" }]);
 });

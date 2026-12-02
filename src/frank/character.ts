@@ -11,10 +11,12 @@ import { textChunks } from "@/frank/textChunks";
 import type { ResponseSnapshot } from "@/frank/types";
 
 export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurstMessages: number,
-  options: { abortSignal?: AbortSignal } = {}) {
+  options: { abortSignal?: AbortSignal; initiativeReason?: string } = {}) {
   if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY missing");
   const abortSignal = options.abortSignal ?? AbortSignal.timeout(FRANK_CHARACTER_TIMEOUT_MS);
   const messages = await buildCharacterConversation(snapshot, abortSignal);
+  if (options.initiativeReason) messages.push({ role: "user", content:
+    `You are initiating a follow-up rather than replying to the last message. Address this grounded reason briefly, or stay quiet if it no longer warrants a message. Do not add mentions. Follow-up context: ${options.initiativeReason}` });
   frankDebug("character", "stream.input", {
     model: FRANK_CHARACTER_MODEL, snapshot: summarizeSnapshot(snapshot),
     messages: messages.map((message) => ({ role: message.role,

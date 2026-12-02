@@ -1,3 +1,4 @@
+import { startInitiativeWorker } from "@/frank/initiative";
 import chalk from "chalk";
 import { Client, Events } from "discord.js";
 import { startActivityUpdates, stopActivityUpdates } from "@/activity";
@@ -12,6 +13,7 @@ export async function execute(client: Client) {
   // if you have shutdown hooks elsewhere, keep stopActivityUpdates available
   startActivityUpdates(client);
   startFrankWorker();
+  startInitiativeWorker();
   startAIControllerWatchdog(client);
 
   console.log(

@@ -21,7 +21,7 @@ afterEach(async () => {
 test("production command and event modules all load through validated registration", async () => {
   await loadCommandsFromDirectory(path.join(import.meta.dir, "../commands"));
   await loadEventsFromDirectory(path.join(import.meta.dir, "../events"));
-  expect([...client.commands.keys()].sort()).toEqual(["cooldown", "frank", "ignore", "memory", "ping", "reload"]);
+  expect([...client.commands.keys()].sort()).toEqual(["cooldown", "frank", "ignore", "initiative", "memory", "ping", "reload"]);
   expect(loadedEvents.sort()).toEqual(["AIController", "MessageDelete", "MessageUpdate", "ReactionAdd", "Ready", "TypingStart"]);
   expect(client.listenerCount(Events.MessageCreate)).toBe(1);
 });

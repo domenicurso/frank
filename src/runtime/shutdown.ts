@@ -1,3 +1,4 @@
+import { stopInitiativeWorker } from "@/frank/initiative";
 import { client } from "@/client";
 import { sequelize, stopBackgroundTasks } from "@/database/index";
 import { captureRuntimeDiagnostics, stopRuntimeDiagnostics } from "@/diagnostics";
@@ -176,6 +177,7 @@ async function closeResources() {
   stopRuntimeDiagnostics();
 
   console.log(chalk.blue("Stopping Frank worker..."));
+  await withShutdownTimeout("Stopping initiative worker", stopInitiativeWorker());
   await withShutdownTimeout("Stopping Frank worker", stopFrankWorker());
   console.log(chalk.blue("Destroying Discord client..."));
   await client.destroy();
