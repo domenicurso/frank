@@ -39,10 +39,7 @@ describe("memory profile synthesis", () => {
     ];
 
     const profile = buildProfileFromEvidence(
-      "guild",
-      "user",
-      "dom",
-      "Dom",
+      { guildId: "guild", subjectType: "user", subjectId: "dom", displayName: "Dom" },
       evidence,
     );
 
@@ -75,7 +72,7 @@ describe("memory profile synthesis", () => {
 
   test("fallback profile keeps top distinct evidence without extra filtering", () => {
     const now = new Date().toISOString();
-    const profile = buildProfileFromEvidence("guild", "user", "dom", "dom", [
+    const profile = buildProfileFromEvidence({ guildId: "guild", subjectType: "user", subjectId: "dom", displayName: "dom" }, [
       {
         id: "1",
         guildId: "guild",

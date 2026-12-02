@@ -1,10 +1,15 @@
 import { GREEN, YELLOW } from "@/constants";
+import { client } from "@/client";
+import { learnSelfMemoryFromChannel } from "@/frank/selfMemory";
 import { getProfileForCommand } from "@/frank/memory";
 import { listMemoryEvidence } from "@/frank/store";
 import { createEmbed } from "@/utils/embeds";
 import type { User } from "discord.js";
 
-export async function memoryProfileView(guildId: string, user: User) {
+export async function memoryProfileView(guildId: string, user: User, channelId?: string | null) {
+  if (client.user?.id === user.id && channelId) {
+    await learnSelfMemoryFromChannel({ guildId, channelId, identity: user });
+  }
   const profile = await getProfileForCommand(guildId, "user", user.id);
   if (!profile) return { embeds: [createEmbed(YELLOW, "No Profile Yet",
     `Frank does not have a profile for ${user.username} yet.`)] };

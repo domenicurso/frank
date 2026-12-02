@@ -12,7 +12,7 @@ export async function runMemoryCommand(interaction: ChatInputCommandInteraction)
   if (subcommand === "insert") return insertMemory(interaction, guildId);
   if (subcommand === "profile" || subcommand === "evidence") {
     const user = interaction.options.getUser("user", true);
-    return subcommand === "profile" ? memoryProfileView(guildId, user) : memoryEvidenceView(guildId, user);
+    return subcommand === "profile" ? memoryProfileView(guildId, user, interaction.channelId) : memoryEvidenceView(guildId, user);
   }
   const evidenceId = interaction.options.getString("evidence_id", true);
   const content = subcommand === "correct" ? interaction.options.getString("content", true) : null;
@@ -44,7 +44,7 @@ async function insertMemory(interaction: ChatInputCommandInteraction, guildId: s
   });
   await appendFrankEvent({ type: "memory_corrected", eventKey: `memory_inserted:${interaction.id}`,
     guildId, subjectType: "user", subjectId: user.id, evidenceId: String(record.id), action: "correct", createdAt });
-  await refreshSubjectProfile(guildId, "user", user.id, user.displayName);
+  await refreshSubjectProfile(guildId, "user", user.id, { displayName: user.displayName });
   return { embeds: [createEmbed(GREEN, "Memory Inserted",
     `Added pinned evidence #${record.id} for ${user.username}:\n${content}`)] };
 }

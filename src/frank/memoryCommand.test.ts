@@ -36,7 +36,7 @@ test("insert saves pinned evidence for the selected user, audits it, and refresh
   expect(save.mock.calls[0]?.[0]).toMatchObject({ guildId: "6", subjectId: "4", subjectType: "user",
     content: "likes fortnite", key: "manual:1", pinned: true, suppressed: false });
   expect(audit.mock.calls[0]?.[0]).toMatchObject({ evidenceId: "42", eventKey: "memory_inserted:1" });
-  expect(refresh).toHaveBeenCalledWith("6", "user", "4", "dom");
+  expect(refresh).toHaveBeenCalledWith("6", "user", "4", { displayName: "dom" });
   expect(JSON.stringify(response)).toContain("Memory Inserted");
 });
 
