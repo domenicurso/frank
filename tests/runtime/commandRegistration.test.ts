@@ -34,3 +34,15 @@ test("a failed global update leaves the working guild commands intact", async ()
   await expect(synchronizeCommands({ get, put, delete: remove }, { applicationId: "app", guildIds: ["guild"], definitions })).rejects.toThrow();
   expect(remove).not.toHaveBeenCalled();
 });
+
+test("Discord omitting required:false on optional arguments does not trigger a redundant deployment", async () => {
+  const command = new SlashCommandBuilder().setName("ping").setDescription("Ping")
+    .addBooleanOption(option => option.setName("private").setDescription("Private reply").setRequired(false)).toJSON();
+  const actual = { ...command, id: "ping", options: command.options?.map(({ required: _required, ...option }) => option) };
+  const get = mock(async () => [actual]);
+  const put = mock(async () => []);
+  const remove = mock(async (_route: string) => undefined);
+  const result = await synchronizeCommands({ get, put, delete: remove }, { applicationId: "app", guildIds: [], definitions: [command] });
+  expect(result.changed).toBe(false);
+  expect(put).not.toHaveBeenCalled();
+});

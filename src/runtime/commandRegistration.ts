@@ -2,8 +2,14 @@ import { isDeepStrictEqual } from "node:util";
 import { Routes, SlashCommandBuilder, type REST } from "discord.js";
 import { z } from "zod";
 
+type ComparableOption = { type: number; name: string; description?: string; required: boolean; options?: ComparableOption[] };
+const optionSchema: z.ZodType<ComparableOption, z.ZodTypeDef, unknown> = z.lazy(() => z.object({
+  type: z.number().int(), name: z.string(), description: z.string().optional(),
+  required: z.boolean().default(false), options: z.array(optionSchema).optional(),
+}).passthrough());
+
 const commandSchema = z.object({ id: z.string().optional(), type: z.number().default(1), name: z.string(),
-  description: z.string().default(""), options: z.array(z.unknown()).default([]),
+  description: z.string().default(""), options: z.array(optionSchema).default([]),
   default_member_permissions: z.string().nullable().default(null), dm_permission: z.boolean().default(true) });
 const commandList = z.array(commandSchema);
 const loadedDefinition = z.object({ definition: z.instanceof(SlashCommandBuilder) });
