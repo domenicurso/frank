@@ -15,10 +15,11 @@ export async function getFrankGuildSettings(
   return {
     enabled: true,
     attentionMode:
-      config?.attentionMode === "opportunistic"
+      config?.attentionMode === "opportunistic" && config?.opportunismLevel !== 0
         ? "opportunistic"
         : "conversation-aware",
-    opportunismLevel: clampInt(config?.opportunismLevel ?? 15, 0, 100),
+    // Preserve the legacy zero/off setting; positive historical values were all equivalent.
+    opportunismLevel: config?.attentionMode === "opportunistic" && config?.opportunismLevel !== 0 ? 1 : 0,
     reactionsEnabled: config?.reactionsEnabled ?? true,
     burstResponsesEnabled: config?.burstResponsesEnabled ?? true,
     maxBurstMessages: clampInt(

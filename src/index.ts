@@ -1,3 +1,4 @@
+import { handleConfigInteraction } from "@/frank/configuration/interactions";
 import { client } from "@/client";
 import {
   initializeDatabase,
@@ -54,9 +55,11 @@ console.log(
 
 client.removeAllListeners(Events.InteractionCreate);
 client.on(Events.InteractionCreate, (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
   // The boundary consumes failures because EventEmitter cannot await this task.
-  void runDiscordHandler("interactionCreate", () => dispatchCommand(interaction));
+  void runDiscordHandler("interactionCreate", async () => {
+    if (interaction.isChatInputCommand()) await dispatchCommand(interaction);
+    else await handleConfigInteraction(interaction);
+  });
 });
 client.on(Events.Error, (error) => logError("discord", "Client error", error));
 client.on(Events.ShardError, (error, shardId) => logError("discord", "Shard connection error", error, { shardId }));

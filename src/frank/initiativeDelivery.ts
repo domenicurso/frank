@@ -55,7 +55,7 @@ export async function deliverInitiative(record: InitiativeRecord, signal: AbortS
   const channel = await client.channels.fetch(record.channelId);
   if (!channel?.isTextBased() || !channel.isSendable() || plan.action !== "respond") return;
   const attempts = await recentInitiativeAttempts(record.guildId);
-  const notify = settings.allowedMentions && notificationAllowed({ requested: proposal.notify,
+  const notify = notificationAllowed({ requested: proposal.notify,
     optedOut: await isNotificationOptedOut(record.guildId, record.recipientId),
     ignored: await isUserIgnored(record.guildId, record.recipientId), now: Date.now(),
     lastPingAt: Math.max(0, ...attempts.filter((attempt) => attempt.recipientId === record.recipientId && attempt.pinged)

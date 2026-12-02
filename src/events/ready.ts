@@ -1,4 +1,5 @@
 import { startInitiativeWorker } from "@/frank/initiative";
+import { commandDefinitions, synchronizeCommands } from "@/runtime/commandRegistration";
 import chalk from "chalk";
 import { Client, Events } from "discord.js";
 import { startActivityUpdates, stopActivityUpdates } from "@/activity";
@@ -29,6 +30,10 @@ export async function execute(client: Client) {
   );
 
   console.log(chalk.green("Frank worker started!"));
+  if (client.application) console.log("Discord commands synchronized", await synchronizeCommands(client.rest, {
+    applicationId: client.application.id, guildIds: [...client.guilds.cache.keys()],
+    definitions: commandDefinitions(client.commands.values()),
+  }));
 }
 
 export { stopActivityUpdates };
