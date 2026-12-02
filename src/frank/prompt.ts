@@ -6,7 +6,9 @@ export function buildCharacterSystemPrompt(): string {
 }
 
 export function buildCharacterUserPrompt(snapshot: ResponseSnapshot): string {
-  const context = [`Room context as of ${new Date().toISOString()}.`];
+  const now = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+    dateStyle: "full", timeStyle: "long" }).format(new Date());
+  const context = [`Current date and time: ${now} (Eastern time).`];
   if (snapshot.anchorMessageId) context.push(`Replying to message ${snapshot.anchorMessageId}.`);
   if (snapshot.memory.length) context.push("Relevant memory:\n" +
     snapshot.memory.map((memory) => `${memory.subject}: ${memory.summary}`).join("\n"));
