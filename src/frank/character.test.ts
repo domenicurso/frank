@@ -50,3 +50,13 @@ test("a quiet action completes without producing an empty-text fallback message"
   for await (const _partial of stream.partialObjectStream) { /* Consume the transport stream. */ }
   expect(await stream.finalPlan).toEqual({ action: "ignore", chunks: [], reactionEmoji: null });
 });
+
+test("separate short thoughts become messages without normalizing their casual wording", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "im alive\n\nchill\n\nwhats a pirate token\n\nsounds weird" }, "stop");
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  for await (const _partial of stream.partialObjectStream) { /* Consume the transport stream. */ }
+  expect((await stream.finalPlan).chunks).toEqual([
+    { text: "im alive" }, { text: "chill" }, { text: "whats a pirate token" }, { text: "sounds weird" },
+  ]);
+});
