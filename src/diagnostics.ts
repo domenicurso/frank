@@ -1,8 +1,6 @@
-import {
-  getExecutionDiagnostics,
-  getFrankQueueDiagnostics,
-  getFrankWorkerDiagnostics,
-} from "@/frank";
+import { getExecutionDiagnostics } from "@/delivery/executor";
+import { getFrankQueueDiagnostics } from "@/scheduling/store";
+import { getFrankWorkerDiagnostics } from "@/scheduling/worker";
 import { logInfo, logWarn } from "@/log";
 import fs from "node:fs";
 import path from "node:path";

@@ -1,6 +1,6 @@
 import { client } from "@/client";
 import { logError, logWarn } from "@/log";
-import { runDiscordHandler } from "./discordHandlers";
+import { runDiscordHandler } from "@/runtime/discordHandlers";
 import { Events, SlashCommandBuilder } from "discord.js";
 import { z } from "zod";
 import fs from "node:fs";

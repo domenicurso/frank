@@ -1,9 +1,9 @@
-import { handleConfigInteraction } from "@/frank/configuration/interactions";
+import { handleConfigInteraction } from "@/configuration/interactions";
 import { client } from "@/client";
 import {
   initializeDatabase,
   setDiscordClient,
-} from "@/database/index";
+} from "@/database";
 import { startRuntimeDiagnostics } from "@/diagnostics";
 import { logError } from "@/log";
 import { dispatchCommand, runDiscordHandler } from "@/runtime/discordHandlers";

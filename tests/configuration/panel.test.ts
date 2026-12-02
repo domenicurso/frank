@@ -1,10 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import * as database from "@/database";
-import * as ignores from "@/frank/userIgnores";
-import * as initiative from "@/frank/initiativeStore";
-import { renderConfigPanel } from "@/frank/configuration/panel";
-import { configAccess, configId, parseConfigSession } from "@/frank/configuration/session";
+import * as ignores from "@/configuration/ignores";
+import * as initiative from "@/initiative/store";
+import { renderConfigPanel } from "@/configuration/panel";
+import { configAccess, configId, parseConfigSession } from "@/configuration/session";
 
 const owner = "123456789012345678";
 const context = { owner, guildId: "guild", channelId: "channel", admin: true };

@@ -1,10 +1,10 @@
-import { stopInitiativeWorker } from "@/frank/initiative";
+import { stopInitiativeWorker } from "@/initiative/worker";
 import { client } from "@/client";
-import { sequelize, stopBackgroundTasks } from "@/database/index";
+import { sequelize, stopBackgroundTasks } from "@/database";
 import { captureRuntimeDiagnostics, stopRuntimeDiagnostics } from "@/diagnostics";
 import { stopActivityUpdates } from "@/events/ready";
 import { stopProcessingCleanup } from "@/events/ai";
-import { stopFrankWorker } from "@/frank";
+import { stopFrankWorker } from "@/scheduling/worker";
 import { logError, logInfo, logWarn } from "@/log";
 import chalk from "chalk";
 import fs from "node:fs";

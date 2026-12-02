@@ -1,9 +1,9 @@
-import { startInitiativeWorker } from "@/frank/initiative";
+import { startInitiativeWorker } from "@/initiative/worker";
 import { commandDefinitions, synchronizeCommands } from "@/runtime/commandRegistration";
 import chalk from "chalk";
 import { Client, Events } from "discord.js";
 import { startActivityUpdates, stopActivityUpdates } from "@/activity";
-import { startFrankWorker } from "@/frank";
+import { startFrankWorker } from "@/scheduling/worker";
 import { startAIControllerWatchdog } from "@/events/ai";
 
 export const name = "Ready";

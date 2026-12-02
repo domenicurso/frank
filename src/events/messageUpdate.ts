@@ -1,5 +1,5 @@
-import { isUserIgnored } from "@/frank/userIgnores";
-import { ingestMessageUpdate } from "@/frank";
+import { isUserIgnored } from "@/configuration/ignores";
+import { ingestMessageUpdate } from "@/conversation/ingress";
 import { Events, Message } from "discord.js";
 import type { PartialMessage } from "discord.js";
 

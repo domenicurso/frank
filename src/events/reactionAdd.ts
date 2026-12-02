@@ -1,5 +1,5 @@
-import { isUserIgnored } from "@/frank/userIgnores";
-import { ingestReactionAdd } from "@/frank";
+import { isUserIgnored } from "@/configuration/ignores";
+import { ingestReactionAdd } from "@/conversation/ingress";
 import { Events, MessageReaction, User } from "discord.js";
 import type { PartialMessageReaction, PartialUser } from "discord.js";
 

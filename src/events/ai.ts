@@ -1,6 +1,6 @@
-import { isUserIgnored } from "@/frank/userIgnores";
-import { ingestMessageCreate } from "@/frank";
-import { frankDebug } from "@/frank/debug";
+import { isUserIgnored } from "@/configuration/ignores";
+import { ingestMessageCreate } from "@/conversation/ingress";
+import { frankDebug } from "@/runtime/debug";
 import type { Message } from "discord.js";
 import { Client, Events } from "discord.js";
 

@@ -1,0 +1,35 @@
+import {
+  FRANK_DEFAULT_TYPING_CPS,
+  FRANK_MAX_BURST_MESSAGES,
+  FRANK_MAX_TYPING_MS,
+  FRANK_MIN_TYPING_MS,
+} from "@/runtime/limits";
+import type { BurstPlan } from "@/character/types";
+
+export function validateBurstPlan(
+  plan: BurstPlan,
+  maxMessages = FRANK_MAX_BURST_MESSAGES,
+): BurstPlan {
+  const chunks = plan.chunks
+    .map((chunk) => ({
+      text: chunk.text.trim(),
+    }))
+    .filter((chunk) => chunk.text.length > 0)
+    .slice(0, maxMessages)
+    .map((chunk) => ({
+      text: chunk.text.slice(0, 1_900),
+    }));
+
+
+  return {
+    chunks,
+    reactionEmoji: plan.reactionEmoji ?? null,
+  };
+}
+
+export function estimateTypingMs(text: string) {
+  const base = (text.length / FRANK_DEFAULT_TYPING_CPS) * 1_000;
+  const variance = base * 0.2 * Math.random();
+  const total = base + variance;
+  return Math.max(FRANK_MIN_TYPING_MS, Math.min(FRANK_MAX_TYPING_MS, total));
+}

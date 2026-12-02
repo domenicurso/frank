@@ -1,7 +1,7 @@
 import { RED } from "@/constants";
-import { runMemoryCommand } from "@/frank/memoryCommand";
+import { runMemoryCommand } from "@/memory/command";
 import { executeDeferredCommand } from "@/runtime/deferredCommand";
-import { createEmbed } from "@/utils/embeds";
+import { createEmbed } from "@/runtime/embeds";
 import {
   ChatInputCommandInteraction,
   MessageFlags,

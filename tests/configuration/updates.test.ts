@@ -8,11 +8,11 @@ test("panel changes persist, respect bounds, and keep people and settings scoped
   const directory = await mkdtemp(path.join(tmpdir(), "frank-config-"));
   const program = `
     import { sequelize, getGuildConfig } from "@/database";
-    import { initializeFrankModels } from "@/frank/store";
-    import { applyConfigAction } from "@/frank/configuration/updates";
-    import { getFrankGuildSettings } from "@/frank/config";
-    import { isUserIgnored } from "@/frank/userIgnores";
-    import { isNotificationOptedOut, channelInitiativeEnabled } from "@/frank/initiativeStore";
+    import { initializeFrankModels } from "@/database/stateStore";
+    import { applyConfigAction } from "@/configuration/updates";
+    import { getFrankGuildSettings } from "@/configuration/settings";
+    import { isUserIgnored } from "@/configuration/ignores";
+    import { isNotificationOptedOut, channelInitiativeEnabled } from "@/initiative/store";
     initializeFrankModels(); await sequelize.sync();
     const context = { owner: "123456789012345678", guildId: "one", channelId: "123456789012345679", admin: true };
     async function change(action, value = "", values = []) {

@@ -1,5 +1,5 @@
 import { ChatInputCommandInteraction, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
-import { renderConfigPanel } from "@/frank/configuration/panel";
+import { renderConfigPanel } from "@/configuration/panel";
 
 export const name = "Frank";
 export const definition = new SlashCommandBuilder().setName("frank")

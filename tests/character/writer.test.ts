@@ -1,0 +1,86 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { z } from "zod";
+import { createBurstPlanStream } from "@/character/writer";
+import { conversationSnapshot } from "@tests/fixtures/conversation";
+
+const previousKey = process.env.OPENROUTER_API_KEY;
+afterEach(() => {
+  spyOn(globalThis, "fetch").mockRestore();
+  if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+  else process.env.OPENROUTER_API_KEY = previousKey;
+});
+
+const requestSchema = z.object({
+  messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+  tools: z.array(z.object({ function: z.object({ name: z.string() }) })),
+  response_format: z.unknown().optional(), max_tokens: z.number(), temperature: z.number(),
+});
+
+function serveStream(delta: object, finishReason: string, inspect?: (body: z.infer<typeof requestSchema>) => void): void {
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const body = requestSchema.parse(JSON.parse(String(init?.body)));
+    inspect?.(body);
+    expect(body.response_format).toBeUndefined();
+    expect(body.max_tokens).toBe(2048);
+    expect(body.temperature).toBe(0.8);
+    expect(body.messages.some((message) => message.role === "assistant")).toBe(true);
+    expect(body.tools.map((entry) => entry.function.name)).toEqual(["react", "stay_quiet"]);
+    expect(JSON.stringify(body.messages)).not.toContain("Return action, chunks");
+    const event = (value: object) => `data: ${JSON.stringify({ id: "reply", model: "test", ...value })}\n\n`;
+    return new Response(event({ choices: [{ index: 0, delta, finish_reason: null }] }) +
+      event({ choices: [{ index: 0, delta: {}, finish_reason: finishReason }] }) + "data: [DONE]\n\n",
+      { headers: { "Content-Type": "text/event-stream" } });
+  }, { preconnect: globalThis.fetch.preconnect }));
+}
+
+test("production writer requests plain chat text and delivers it without a JSON plan", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "public school with a tuition, got it" }, "stop");
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  const partials = [];
+  for await (const partial of stream.partialObjectStream) partials.push(partial);
+  expect(partials.at(-1)?.chunks).toEqual([{ text: "public school with a tuition, got it" }]);
+  expect((await stream.finalPlan).chunks).toEqual([{ text: "public school with a tuition, got it" }]);
+});
+
+test("a quiet action completes without producing an empty-text fallback message", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ tool_calls: [{ index: 0, id: "quiet", type: "function",
+    function: { name: "stay_quiet", arguments: "{}" } }] }, "tool_calls");
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  for await (const _partial of stream.partialObjectStream) { /* Consume the transport stream. */ }
+  expect(await stream.finalPlan).toEqual({ action: "ignore", chunks: [], reactionEmoji: null });
+});
+
+test("casual punctuation stays sparse while deliberate pauses remain intact", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "probably me shutting up honestly\n\neither that or another celtics ring\n\nwait, you actually did that" }, "stop");
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  for await (const _partial of stream.partialObjectStream) { /* Consume the transport stream. */ }
+  expect((await stream.finalPlan).chunks).toEqual([
+    { text: "probably me shutting up honestly" }, { text: "either that or another celtics ring" },
+    { text: "wait, you actually did that" },
+  ]);
+});
+
+test("a scheduled turn follows its concrete reason rather than answering the old last message", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "did that download finish" }, "stop", (body) => {
+    const last = body.messages.at(-1);
+    expect(last?.role).toBe("user");
+    expect(last?.content).toContain("initiating a follow-up rather than replying");
+    expect(last?.content).toContain("check the download");
+    expect(last?.content).toContain("stay quiet");
+  });
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5, { initiativeReason: "check the download" });
+  expect((await stream.finalPlan).chunks).toEqual([{ text: "did that download finish" }]);
+});
+
+test("short reactions and questions remain separate Discord chunks", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  serveStream({ content: "rip\n\ngood luck with that\n\nwhats the class" }, "stop");
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  expect((await stream.finalPlan).chunks).toEqual([
+    { text: "rip" }, { text: "good luck with that" }, { text: "whats the class" },
+  ]);
+});

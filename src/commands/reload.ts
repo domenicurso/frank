@@ -1,5 +1,5 @@
 import { GREEN, RED } from "@/constants";
-import { createEmbed } from "@/utils/embeds";
+import { createEmbed } from "@/runtime/embeds";
 import {
   ChatInputCommandInteraction,
   Collection,
