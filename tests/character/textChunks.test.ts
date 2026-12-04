@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { textChunks } from "@/character/textChunks";
 
-test("plain replies keep natural line breaks and separate distinct paragraphs", () => {
+test("plain replies split short chat lines and separate distinct paragraphs", () => {
   expect(textChunks("nah\nnot anymore\n\nthose are free now")).toEqual([
-    { text: "nah\nnot anymore" }, { text: "those are free now" },
+    { text: "nah" }, { text: "not anymore" }, { text: "those are free now" },
   ]);
   expect(textChunks("  \n ")).toEqual([]);
 });
@@ -17,4 +17,10 @@ test("long replies are split at Discord boundaries without losing their ending",
   const chunks = textChunks(source);
   expect(chunks.every((chunk) => chunk.text.length <= 1900)).toBe(true);
   expect(chunks.map((chunk) => chunk.text).join(" ")).toBe(source);
+});
+
+test("lists and longer explanations retain their internal line breaks", () => {
+  expect(textChunks("- first\n- second")).toEqual([{ text: "- first\n- second" }]);
+  const explanation = "long sentence ".repeat(20) + "\ncontinued here";
+  expect(textChunks(explanation)).toEqual([{ text: explanation }]);
 });

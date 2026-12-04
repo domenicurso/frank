@@ -25,7 +25,8 @@ function inferContentType(attachment: { name: string; contentType?: string }) {
 function collectRecentVisualMedia(snapshot: ResponseSnapshot) {
   const focusIds = new Set((snapshot.focusMessages ?? []).map((message) => message.id));
   const replyIds = new Set((snapshot.focusMessages ?? []).map((message) => message.replyToMessageId));
-  const messages = conversationMessages(snapshot).filter((message) => !message.fromBot).sort((a, b) =>
+  const messages = conversationMessages(snapshot).filter((message) => !message.fromBot &&
+    (!focusIds.size || focusIds.has(message.id) || replyIds.has(message.id))).sort((a, b) =>
     Number(focusIds.has(a.id) || replyIds.has(a.id)) - Number(focusIds.has(b.id) || replyIds.has(b.id)));
 
   const media = messages

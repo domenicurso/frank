@@ -25,12 +25,7 @@ export async function buildCharacterConversation(snapshot: ResponseSnapshot, sig
     messages.push({ role: "user", content: visuals.length ? content : text });
   }
   const context: ModelMessage = { role: "user", content: buildCharacterUserPrompt(snapshot) };
-  // Event-triggered turns can follow Frank's own message; Gemini treats an
-  // assistant ending as unsupported prefill, so put the actual activity last.
-  if (messages.at(-1)?.role === "assistant") {
-    if (messages[0]?.role === "assistant") messages.unshift({ role: "user", content: "Earlier channel messages:" });
-    messages.push(context);
-  }
-  else messages.unshift(context);
+  if (messages[0]?.role === "assistant") messages.unshift({ role: "user", content: "Earlier channel messages:" });
+  messages.push(context);
   return messages;
 }

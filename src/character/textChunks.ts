@@ -12,7 +12,7 @@ export function textChunks(text: string): BurstChunk[] {
     } else paragraph += `${paragraph ? "\n" : ""}${line}`;
   }
   if (paragraph.trim()) paragraphs.push(paragraph.trim());
-  return paragraphs.flatMap(splitDiscordMessage).map((value) => ({ text: value }));
+  return paragraphs.flatMap(splitChatLines).flatMap(splitDiscordMessage).map((value) => ({ text: value }));
 }
 
 function splitDiscordMessage(text: string): string[] {
@@ -26,4 +26,12 @@ function splitDiscordMessage(text: string): string[] {
   }
   if (remaining) chunks.push(remaining);
   return chunks;
+}
+
+function splitChatLines(paragraph: string): string[] {
+  // Keep explanations, code, lists, and quoted text intact; short plain chat lines are separate beats.
+  const lines = paragraph.split("\n");
+  const plainChat = lines.length > 1 && lines.every(line => line.trim().length > 0 && line.length <= 160 &&
+    !/^\s*(?:```|[-*+] |\d+[.)] |>|#|\|| {2,})/.test(line) && !line.includes("```"));
+  return plainChat ? lines.map(line => line.trim()) : [paragraph];
 }

@@ -1,3 +1,4 @@
+import { replyAnchor } from "@/delivery/replyTarget";
 import { partialDeliveryPlan, type DeliveryPlan } from "@/character/deliveryPlan";
 import { assertUserNotIgnored } from "@/configuration/ignorePolicy";
 import { responsePause, waitForTurn } from "@/conversation/turnTaking";
@@ -47,7 +48,6 @@ type ActiveExecution = {
 };
 
 const activeExecutions = new Map<string, ActiveExecution>();
-const RECENT_ANCHOR_REPLY_DISTANCE = 3;
 
 export function getExecutionDiagnostics() {
   return {
@@ -613,21 +613,6 @@ async function sendReply(
   );
 }
 
-export function shouldSendAsReply(snapshot: ResponseSnapshot) {
-  if (!snapshot.anchorMessageId) {
-    return false;
-  }
-
-  const anchorIndex = snapshot.visibleMessages.findIndex(
-    (message) => message.id === snapshot.anchorMessageId,
-  );
-  if (anchorIndex < 0) {
-    return true;
-  }
-
-  return snapshot.visibleMessages.length - anchorIndex > RECENT_ANCHOR_REPLY_DISTANCE;
-}
-
 export function resolveChunkTypingStartedAt(options: {
   isFirst: boolean;
   firstChunkStartedAt: number | null;
@@ -726,13 +711,13 @@ async function sendChunkWhenTypingBudgetMet(options: {
     options.snapshot.visibleMessages,
   );
 
+  const anchor = options.isFirst ? await replyAnchor(options.snapshot) : null;
+  options.signal.throwIfAborted();
   const sent =
-    options.isFirst &&
-    options.snapshot.anchorMessageId &&
-    shouldSendAsReply(options.snapshot)
+    anchor
       ? await sendReply(
           options.textChannel as unknown as TextChannel,
-          options.snapshot.anchorMessageId,
+          anchor,
           discordContent,
           options.signal,
         )

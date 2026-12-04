@@ -1,3 +1,4 @@
+import { turnFocus } from "@/conversation/turnFocus";
 import { CHARACTER_SYSTEM_PROMPT } from "@/character/voice";
 import type { ResponseSnapshot } from "@/character/types";
 
@@ -14,5 +15,7 @@ export function buildCharacterUserPrompt(snapshot: ResponseSnapshot): string {
     snapshot.memory.map((memory) => `${memory.subject}: ${memory.summary}`).join("\n"));
   if (snapshot.focusEvents?.length) context.push("Recent edits, deletions, and reactions:\n" +
     snapshot.focusEvents.map((event) => JSON.stringify(event)).join("\n"));
+  const focus = turnFocus(snapshot);
+  if (focus) context.push(focus);
   return context.join("\n\n");
 }

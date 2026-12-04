@@ -1,8 +1,8 @@
+import { shouldSendAsReply } from "@/delivery/replyTarget";
 import { describe, expect, test } from "bun:test";
 
 import {
   resolveChunkTypingStartedAt,
-  shouldSendAsReply,
 } from "@/delivery/executor";
 import type { ResponseSnapshot } from "@/character/types";
 import type { VisibleMessage } from "@/conversation/contextTypes";

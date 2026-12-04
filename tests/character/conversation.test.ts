@@ -21,7 +21,7 @@ test("room history uses real assistant turns and named human messages in chronol
   const snapshot = conversationSnapshot();
   snapshot.visibleMessages.reverse();
   const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
-  expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+  expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "user"]);
   expect(messages[1]?.content).toBe("5 months and you open with a performance review");
   expect(messages[2]?.content).toContain("youre so forced");
   expect(messages[2]?.content).toContain("dom");
@@ -57,8 +57,29 @@ test("prepared images stay with their author instead of becoming the latest huma
   snapshot.focusMessages = [];
   const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
   expect(messages).toHaveLength(3);
-  const content = messages[1]?.content;
+  const content = messages[0]?.content;
   expect(Array.isArray(content) && content.some((part) => part.type === "image")).toBe(true);
   expect(JSON.stringify(content)).toContain("look at this");
-  expect(messages.at(-1)?.content).toContain("what do you think");
+  expect(messages[1]?.content).toContain("what do you think");
+});
+
+test("interleaved speakers get separate focused turns and only their relevant images", async () => {
+  const fetchImage = spyOn(globalThis, "fetch");
+  const dom = conversationMessage({ id: "dom-image", content: "before you were frank" });
+  const sam = conversationMessage({ id: "sam-question", authorId: "sam", authorName: "Sam", content: "was he cast well",
+    attachments: [{ name: "unrelated.png", contentType: "image/png", url: "https://cdn.discordapp.com/unrelated.png" }] });
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages = [dom, sam];
+  snapshot.focusAuthorId = dom.authorId;
+  snapshot.focusMessages = [dom];
+  snapshot.anchorMessageId = dom.id;
+  const domTurn = await buildCharacterConversation(snapshot, new AbortController().signal);
+  expect(domTurn.at(-1)?.content).toContain("respond ONLY to dom [message dom-image]");
+  expect(domTurn.at(-1)?.content).toContain("Do not answer their separate questions or images");
+  expect(fetchImage).not.toHaveBeenCalled();
+  snapshot.focusMessages = [{ ...sam, attachments: [] }];
+  snapshot.focusAuthorId = sam.authorId;
+  snapshot.anchorMessageId = sam.id;
+  const samTurn = await buildCharacterConversation(snapshot, new AbortController().signal);
+  expect(samTurn.at(-1)?.content).toContain("respond ONLY to Sam [message sam-question]");
 });
