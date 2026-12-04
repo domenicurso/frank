@@ -22,7 +22,7 @@ test("background refresh learns Frank's memory even when there are no human memo
   const learn = spyOn(selfMemory, "learnSelfMemoryFromChannel").mockResolvedValue(undefined);
   spyOn(store, "getChannelRuntime").mockResolvedValue(conversationRuntime(conversationSnapshot()));
   spyOn(checkpoint, "unseenMemoryMessages").mockResolvedValue([]);
-  spyOn(processors, "extractMemoryWithModel").mockResolvedValue([]);
+  spyOn(processors, "extractMemoryWithModel").mockResolvedValue({ memories: [], names: [] });
   await extractMemoryFromChannel("guild", "channel", "event");
   expect(learn).toHaveBeenCalledWith({ guildId: "guild", channelId: "channel", sourceEventId: "event", identity });
 });

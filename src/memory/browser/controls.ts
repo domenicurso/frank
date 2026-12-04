@@ -9,7 +9,7 @@ export function memoryButton(session: BrowserSession, action: BrowserSession["ac
 export function browserNavigation(session: BrowserSession) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     memoryButton(session, "profile", "Profile"), memoryButton(session, "list", "Memories"),
-    memoryButton(session, "add", "Add memory"), memoryButton(session, "self", "Me"), memoryButton(session, "frank", "Frank"));
+    memoryButton(session, "add", "Add memory"), memoryButton(session, "names", "Names"), memoryButton(session, "frank", "Frank"));
 }
 
 export function personPicker(session: BrowserSession) {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { uniqueNameReference } from "@/memory/identity/resolution";
 import { memoryPeople } from "@/memory/people";
 import type { VisibleMessage } from "@/conversation/contextTypes";
 
@@ -10,21 +11,15 @@ export const memoryProposalSchema = z.object({
 });
 export type MemoryProposal = z.infer<typeof memoryProposalSchema>;
 
-export function groundedMemory(proposal: MemoryProposal, messages: VisibleMessage[]) {
-  const person = memoryPeople(messages).find(person => person.id === proposal.personId);
+export function groundedMemory(proposal: MemoryProposal, messages: VisibleMessage[], people = memoryPeople(messages)) {
+  const person = people.find(person => person.id === proposal.personId);
   if (!person) return null;
   const sources = proposal.sourceMessageIds.map(id => messages.find(message => message.id === id));
   if (sources.some(message => !message || message.fromBot)) return null;
   const identified = sources.some(message => message && (message.authorId === person.id ||
     message.mentionedUsers?.some(mentioned => mentioned.id === person.id) ||
-    person.names.some(name => name.length >= 3 && containsName(message.content, name) &&
-      memoryPeople(messages).filter(other => other.names.some(alias => alias.toLowerCase() === name.toLowerCase())).length === 1)));
+    uniqueNameReference(message.content, person.id, people)));
   if (!identified) return null;
   const observedAt = sources.reduce((latest, message) => Math.max(latest, Date.parse(message?.lastEdit?.editedAt ?? message?.createdAt ?? "")), 0);
   return Number.isFinite(observedAt) ? { person, observedAt } : null;
-}
-
-function containsName(content: string, name: string) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, "iu").test(content);
 }

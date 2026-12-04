@@ -1,3 +1,4 @@
+import { saveNames } from "./names";
 import { client } from "@/client";
 import { browserSession, type BrowserSession } from "./session";
 import { editMemory, type MemoryEdit } from "./edit";
@@ -9,6 +10,7 @@ export async function applyMemoryAction(guildId: string, session: BrowserSession
   let notice: string | undefined;
   switch (session.action) {
     case "profile": profile = true; break;
+    case "savenames": await saveNames(guildId, session, values); profile = true; notice = "Names saved for this server."; break;
     case "list": state.row = ""; break;
     case "person": case "self": case "frank":
       state = browserSession.parse({ ...state, target: session.action === "person" ? values[0] :

@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Client, MessageFlags, User } from "discord.js";
 import { client } from "@/client";
+import * as identities from "@/memory/identity/store";
 import * as store from "@/database/stateStore";
 import { renderMemoryBrowser } from "@/memory/browser/panel";
 import type { BrowserSession } from "@/memory/browser/session";
@@ -12,6 +13,7 @@ afterEach(() => {
   spyOn(client.users, "fetch").mockRestore();
   spyOn(store, "listMemoryEvidence").mockRestore();
   spyOn(store, "getMemoryProfile").mockRestore();
+  spyOn(identities, "getPerson").mockRestore();
 });
 
 function savedMemory(id: number, suppressed = false) {
@@ -56,7 +58,22 @@ test("empty profiles remain usable and rows outside the selected person cannot b
   mockUser();
   spyOn(store, "listMemoryEvidence").mockResolvedValue([]);
   spyOn(store, "getMemoryProfile").mockResolvedValue(null);
+  spyOn(identities, "getPerson").mockResolvedValue(null);
   const panel = await renderMemoryBrowser("guild", session, { profile: true });
   expect(JSON.stringify(panel.components.map(component => component.toJSON()))).toContain("No profile yet");
   await expect(renderMemoryBrowser("guild", { ...session, row: "999" })).rejects.toThrow("selected person");
+});
+
+
+test("a profile exposes stable account names separately from remembered facts", async () => {
+  mockUser();
+  spyOn(store, "listMemoryEvidence").mockResolvedValue([]);
+  spyOn(store, "getMemoryProfile").mockResolvedValue(null);
+  spyOn(identities, "getPerson").mockResolvedValue({ id: session.target, username: "celts", displayName: "Mechanical",
+    preferredName: "Daniyal", aliases: ["Dani"], blockedAliases: [], origins: {} });
+  const panel = await renderMemoryBrowser("guild", session, { profile: true });
+  const body = JSON.stringify(panel.components.map(component => component.toJSON()));
+  expect(body).toContain("Preferred name:** Daniyal");
+  expect(body).toContain("Also known as:** Dani");
+  expect(body).toContain('"label":"Names"');
 });

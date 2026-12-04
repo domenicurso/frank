@@ -45,10 +45,10 @@ test("agent recalls before writing and incremental checkpoints survive restart a
           finish_reason: calls < 3 ? "tool_calls" : "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
       }, { preconnect: fetch.preconnect });
       const staged = await extractMemoryWithModel("guild", [message]);
-      for (const item of staged ?? []) await applyMemoryProposal("guild", item, [message]);
+      for (const item of staged?.memories ?? []) await applyMemoryProposal("guild", item, [message]);
       const profile = await refreshSubjectProfile("guild", "user", "sam", { displayName: "Sam" });
       await checkpointMemory("guild", "channel", [message]);
-      console.log(JSON.stringify({ calls, staged: staged?.length ?? 0, profile: profile.profile.recent_arc.join() }));
+      console.log(JSON.stringify({ calls, staged: staged?.memories.length ?? 0, profile: profile.profile.recent_arc.join() }));
     `));
     expect(first).toEqual({ calls: 3, staged: 1, profile: "Dom says Sam starts a new job Monday" });
     const restart = z.object({ unseen: z.number(), edited: z.number(), count: z.number() }).parse(await memoryProcess(database, `

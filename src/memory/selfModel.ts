@@ -16,7 +16,7 @@ export async function extractSelfMemory(options: {
     z.array(z.string().refine((id) => ownIds.has(id), "Must cite a message actually sent by Frank")).min(1).max(4),
   })).max(6) });
   try {
-    const { object } = await generateObject({ model: openrouter(FRANK_PROCESSOR_MODEL), schema, temperature: 0.1,
+    const { object } = await generateObject({ model: openrouter(FRANK_PROCESSOR_MODEL), schema, temperature: 0.1, maxRetries: 0, maxOutputTokens: 1200,
       abortSignal: options.abortSignal ? AbortSignal.any([options.abortSignal, AbortSignal.timeout(FRANK_MEMORY_EXTRACTION_TIMEOUT_MS)]) :
         AbortSignal.timeout(FRANK_MEMORY_EXTRACTION_TIMEOUT_MS),
       system: `Remember Frank's own durable opinions, tastes, commitments, relationships, and established ongoing bits.
@@ -26,7 +26,7 @@ Do not turn banter into a permanent grudge or a fabricated human biography.
 Keep a stance unless Frank explicitly changes his mind; an update should retain the stable topic key and explain the new stance or reason.
 Use existing keys for the same topic. Preserve pinned memories and respect suppressed memories.
 Each item must cite Frank's message ids. Prefer a few useful memories over a transcript summary.`,
-      prompt: `Existing self-memory:\n${JSON.stringify(options.existing)}\n\nConversation:\n${options.messages.map((message) =>
+      prompt: `Existing self-memory:\n${JSON.stringify(options.existing.map(({ key, category, content, pinned, suppressed }) => ({ key, category, content, pinned, suppressed })))}\n\nConversation:\n${options.messages.map((message) =>
         JSON.stringify({ id: message.id, author: message.fromBot && message.authorId === options.botId ? "Frank" : message.authorName,
           at: message.createdAt, text: message.content })).join("\n")}`,
     });

@@ -1,4 +1,4 @@
-import { streamText } from "ai";
+import { stepCountIs, streamText, type TextStreamPart } from "ai";
 import { characterTools, resolveCharacterReply } from "@/character/actions";
 import { buildCharacterConversation } from "@/character/conversation";
 import { FRANK_CHARACTER_TIMEOUT_MS } from "@/runtime/limits";
@@ -30,22 +30,29 @@ export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurst
         ? { enabled: false } : { effort: "low" } },
     }),
     maxRetries: 0, maxOutputTokens: 2048, temperature: 0.8, abortSignal,
-    system: buildCharacterSystemPrompt(), messages,
+    system: buildCharacterSystemPrompt(), messages, stopWhen: stepCountIs(2),
     tools: characterTools(snapshot),
-    activeTools: availableSharedGifs(snapshot).length ? undefined : ["react", "stay_quiet"],
+    activeTools: availableSharedGifs(snapshot).length ? undefined : ["react", "stay_quiet", "recall_memory"],
   });
   const finalPlan = Promise.all([result.text, result.toolCalls]).then(([text, calls]) => {
     const plan = resolveCharacterReply({ text, calls, snapshot, maxMessages: maxBurstMessages });
     frankDebug("character", "stream.output", { finalPlan: summarizeBurstPlan(plan) });
     return plan;
   });
-  return { finalPlan, partialObjectStream: partialPlans(result.textStream) };
+  return { finalPlan, partialObjectStream: partialPlans(result.fullStream) };
 }
 
-async function* partialPlans(stream: AsyncIterable<string>) {
+async function* partialPlans(stream: AsyncIterable<TextStreamPart<ReturnType<typeof characterTools>>>) {
   let text = "";
-  for await (const delta of stream) {
-    text += delta;
-    yield { action: "respond", chunks: textChunks(text), reactionEmoji: null, gifId: null };
+  let recalling = false;
+  for await (const part of stream) {
+    if (part.type === "start-step") { text = ""; recalling = false; }
+    if (part.type === "text-delta") text += part.text;
+    if (part.type === "tool-call" && part.toolName === "recall_memory") recalling = true;
+    // A retrieval step can contain narration before its tool call; only its answer belongs in chat.
+    if (part.type === "finish-step" && !recalling) {
+      yield { action: "respond", chunks: textChunks(text), reactionEmoji: null, gifId: null };
+    }
+    if (part.type === "error") throw part.error;
   }
 }

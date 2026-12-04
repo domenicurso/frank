@@ -1,3 +1,4 @@
+import { memoryDirectory } from "@/memory/identity/directory";
 import { sequelize } from "@/database";
 import { FrankMemoryEvidenceRecord, FrankMemoryProfileRecord } from "@/database/stateStore";
 import { buildProfileFromEvidence } from "@/memory/profile";
@@ -6,7 +7,7 @@ import { groundedMemory, type MemoryProposal } from "@/memory/agentPolicy";
 import type { VisibleMessage } from "@/conversation/contextTypes";
 
 export async function applyMemoryProposal(guildId: string, proposal: MemoryProposal, messages: VisibleMessage[]) {
-  const grounded = groundedMemory(proposal, messages);
+  const grounded = groundedMemory(proposal, messages, await memoryDirectory(guildId, messages));
   if (!grounded) return null;
   return sequelize.transaction(async transaction => {
     const where = { guildId, subjectType: "user" as const, subjectId: proposal.personId };

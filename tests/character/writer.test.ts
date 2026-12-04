@@ -1,3 +1,4 @@
+import * as memory from "@/memory/recall";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { createBurstPlanStream } from "@/character/writer";
@@ -6,6 +7,7 @@ import { conversationSnapshot } from "@tests/fixtures/conversation";
 const previousKey = process.env.OPENROUTER_API_KEY;
 afterEach(() => {
   spyOn(globalThis, "fetch").mockRestore();
+  spyOn(memory, "recallMemory").mockRestore();
   if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
   else process.env.OPENROUTER_API_KEY = previousKey;
 });
@@ -24,7 +26,7 @@ function serveStream(delta: object, finishReason: string, inspect?: (body: z.inf
     expect(body.max_tokens).toBe(2048);
     expect(body.temperature).toBe(0.8);
     expect(body.messages.some((message) => message.role === "assistant")).toBe(true);
-    expect(body.tools.map((entry) => entry.function.name)).toEqual(["react", "stay_quiet"]);
+    expect(body.tools.map((entry) => entry.function.name)).toEqual(["recall_memory", "react", "stay_quiet"]);
     expect(JSON.stringify(body.messages)).not.toContain("Return action, chunks");
     const event = (value: object) => `data: ${JSON.stringify({ id: "reply", model: "test", ...value })}\n\n`;
     return new Response(event({ choices: [{ index: 0, delta, finish_reason: null }] }) +
@@ -83,4 +85,32 @@ test("short reactions and questions remain separate Discord chunks", async () =>
   expect((await stream.finalPlan).chunks).toEqual([
     { text: "rip" }, { text: "good luck with that" }, { text: "whats the class" },
   ]);
+});
+
+
+test("the writer can search saved evidence and answer from its tool result in a bounded second step", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  const recall = spyOn(memory, "recallMemory").mockResolvedValue([{ personId: "dom", names: "dom", category: "projects",
+    content: "Building a chess engine", observedAt: "2026-01-01T12:00:00Z", source: "old-message", pinned: false }]);
+  let calls = 0;
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const body = requestSchema.parse(JSON.parse(String(init?.body)));
+    calls++;
+    if (calls === 2) expect(JSON.stringify(body.messages)).toContain("Building a chess engine");
+    const delta = calls === 1 ? { content: "let me check my memory first", tool_calls: [{ index: 0, id: "recall", type: "function",
+      function: { name: "recall_memory", arguments: JSON.stringify({ query: "chess", personId: "dom" }) } }] } :
+      { content: "the chess engine" };
+    const event = (value: object) => `data: ${JSON.stringify({ id: "reply", model: "test", ...value })}\n\n`;
+    return new Response(event({ choices: [{ index: 0, delta, finish_reason: null }] }) +
+      event({ choices: [{ index: 0, delta: {}, finish_reason: calls === 1 ? "tool_calls" : "stop" }] }) + "data: [DONE]\n\n",
+      { headers: { "Content-Type": "text/event-stream" } });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  const partials = [];
+  for await (const partial of stream.partialObjectStream) partials.push(partial);
+  expect((await stream.finalPlan).chunks).toEqual([{ text: "the chess engine" }]);
+  expect(partials.at(-1)?.chunks).toEqual([{ text: "the chess engine" }]);
+  expect(JSON.stringify(partials)).not.toContain("let me check my memory first");
+  expect(recall).toHaveBeenCalledWith("guild", { query: "chess", personId: "dom" });
+  expect(calls).toBe(2);
 });

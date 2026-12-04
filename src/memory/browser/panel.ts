@@ -1,3 +1,4 @@
+import { namesSection } from "./names";
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, escapeMarkdown, type InteractionEditReplyOptions } from "discord.js";
 import { client } from "@/client";
 import { getMemoryProfile, listMemoryEvidence } from "@/database/stateStore";
@@ -21,6 +22,7 @@ export async function renderMemoryBrowser(guildId: string, session: BrowserSessi
     .addActionRowComponents(personPicker(session)).addActionRowComponents(browserNavigation(session));
   if (options.notice) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(options.notice));
   if (options.profile) {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(await namesSection(guildId, session.target)));
     const profile = await getMemoryProfile(guildId, "user", session.target);
     const text = profile ? `${profile.summary}\n\n${Object.entries(profile.profile).filter(([, values]) => values.length)
       .map(([key, values]) => `**${key.replaceAll("_", " ")}**\n${values.join("\n")}`).join("\n\n")}` :

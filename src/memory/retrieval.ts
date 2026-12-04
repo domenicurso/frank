@@ -1,3 +1,5 @@
+import { identityContext, identityDirectory } from "@/memory/identity/directory";
+import { referencedPeople } from "@/memory/identity/resolution";
 import { memoryRecipients } from "@/memory/people";
 import { client } from "@/client";
 import { logError } from "@/log";
@@ -11,10 +13,15 @@ export async function retrieveProfileMemory(guildId: string, visibleMessages: Vi
   options: { focusUserId?: string | null } = {}) {
   const self = client.user ? await retrieveSelfMemory(guildId, client.user) : [];
   try {
-    const recentUserIds = memoryRecipients(visibleMessages, options.focusUserId);
+    const people = await identityDirectory(guildId, visibleMessages);
+    const named = referencedPeople(visibleMessages.slice(-8).map(message => message.content).join("\n"), people);
+    const recentUserIds = [...new Set([...(options.focusUserId ? [options.focusUserId] : []), ...named.map(person => person.id),
+      ...memoryRecipients(visibleMessages, options.focusUserId)])].slice(0, 6);
     const profiles = await listProfilesForUsers(guildId, recentUserIds);
     const byId = new Map(profiles.map((profile) => [profile.subjectId, profile]));
-    return [...self, ...recentUserIds.map((id) => byId.get(id)).filter((profile): profile is MemoryProfile => Boolean(profile))
+    const directory = identityContext(people, visibleMessages);
+    return [...self, ...(directory ? [{ subject: "People directory (account ids and known names; ambiguous names may match multiple people)", summary: directory }] : []),
+      ...recentUserIds.map((id) => byId.get(id)).filter((profile): profile is MemoryProfile => Boolean(profile))
       .map((profile) => ({ subject: `${profile.displayName} (${profile.subjectId})`, summary: compactProfileLines(profile).join("\n") }))];
   } catch (error) {
     logError("memory", "Could not retrieve participant profiles", error, { guildId });

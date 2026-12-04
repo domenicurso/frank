@@ -1,3 +1,4 @@
+import { memoryRecallTool } from "@/memory/recallTool";
 import { tool, type TypedToolCall } from "ai";
 import { z } from "zod";
 import { resolveDeliveryPlan } from "@/character/deliveryPlan";
@@ -7,6 +8,7 @@ import type { ResponseSnapshot } from "@/character/types";
 
 export function characterTools(snapshot: ResponseSnapshot) {
   return {
+    recall_memory: memoryRecallTool(snapshot.guildId),
     react: tool({ description: "React to the message with an emoji. You can react without speaking.",
       inputSchema: z.object({ emoji: z.string().min(1).max(24) }) }),
     send_gif: tool({ description: `Send a GIF by its saved id. Available GIFs:\n${renderSharedGifs(snapshot)}`,

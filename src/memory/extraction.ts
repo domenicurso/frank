@@ -1,3 +1,4 @@
+import { learnPersonName } from "@/memory/identity/learning";
 import { applyMemoryProposal } from "@/memory/agentStore";
 import { checkpointMemory, unseenMemoryMessages } from "@/memory/checkpoint";
 import { client } from "@/client";
@@ -16,7 +17,8 @@ export async function extractMemoryFromChannel(guildId: string, channelId: strin
   if (!fresh.length) return;
   const evidence = await extractMemoryWithModel(guildId, fresh, { ...options, contextMessages: messages });
   if (evidence === null) return;
-  for (const item of evidence) {
+  for (const name of evidence.names) await learnPersonName(guildId, name, messages);
+  for (const item of evidence.memories) {
     options.abortSignal?.throwIfAborted();
     await applyMemoryProposal(guildId, item, messages);
   }

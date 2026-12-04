@@ -6,7 +6,7 @@ export const browserSession = z.object({
   expires: z.coerce.number().int().positive(), page: z.coerce.number().int().min(0).max(1_000_000),
   filter: z.enum(["a", "h", "x"]), row: z.string().regex(/^\d*$/).max(20),
   action: z.enum(["profile", "list", "person", "self", "frank", "prev", "next", "filter", "select", "add", "edit",
-    "saveadd", "saveedit", "pin", "unpin", "hide", "restore"]),
+    "names", "savenames", "saveadd", "saveedit", "pin", "unpin", "hide", "restore"]),
 });
 export type BrowserSession = z.infer<typeof browserSession>;
 
