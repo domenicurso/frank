@@ -25,20 +25,21 @@ async function contextProcess(scenario: string) {
     initializeFrankModels();await sequelize.sync();
     const scope={guildId:"guild",channelId:"channel"};
     const large=process.env.SCENARIO!=="growing";
-    const messages=Array.from({length:110},(_,i)=>conversationMessage({id:String(i).padStart(4,"0"),
+    const count=["compact","failure"].includes(process.env.SCENARIO)?900:110;
+    const messages=Array.from({length:count},(_,i)=>conversationMessage({id:String(i).padStart(4,"0"),
       content:"chess engine "+i+(large?" word".repeat(120):""),createdAt:new Date(1700000000000+i*1000).toISOString()}));
     messages[1].replyToMessageId="0000";
     await archiveMessages(scope,messages);
     await createConcern({...scope,laneKey:"author:other",focusAuthorId:"other",sourceEventIds:[],sourceMessageIds:["0001"],
       reasonCode:"direct_mention",status:"queued"});
-    const snapshot={...conversationSnapshot(),...scope,anchorMessageId:"0109",focusMessages:[messages.at(-1)],visibleMessages:messages.slice(-2)};
+    const snapshot={...conversationSnapshot(),...scope,anchorMessageId:messages.at(-1).id,focusMessages:[messages.at(-1)],visibleMessages:messages.slice(-2)};
     const first=await prepareCharacterContext(snapshot,AbortSignal.timeout(5000));
     const state=await loadTranscript(scope);
-    const next=conversationMessage({id:"0110",content:"next thought",createdAt:new Date(1700000110000).toISOString()});
+    const next=conversationMessage({id:String(count).padStart(4,"0"),content:"next thought",createdAt:new Date(1700000000000+count*1000).toISOString()});
     await archiveMessages(scope,[next]);
     const second=process.env.SCENARIO==="growing"?await prepareCharacterContext({...snapshot,anchorMessageId:next.id,
       visibleMessages:[next],focusMessages:[next]},AbortSignal.timeout(5000)):[];
-    console.log(JSON.stringify({first,second,compactions,summary:state.digest?.summary??null,
+    console.log(JSON.stringify({first,second,compactions,count,summary:state.digest?.summary??null,
       archived:await TranscriptMessage.count(),remaining:state.messages.length}));
     await sequelize.close();
   `;
@@ -49,7 +50,7 @@ async function contextProcess(scenario: string) {
     if (exit) throw new Error(stderr);
     const line = stdout.trim().split("\n").at(-1) ?? "";
     return z.object({ first: z.array(z.object({ role: z.string(), content: z.unknown() })), second: z.array(z.unknown()),
-      compactions: z.number(), summary: z.string().nullable(), archived: z.number(), remaining: z.number() }).parse(JSON.parse(line));
+      compactions: z.number(), count: z.number(), summary: z.string().nullable(), archived: z.number(), remaining: z.number() }).parse(JSON.parse(line));
   } finally { await rm(dir, { recursive: true }); }
 }
 
@@ -59,27 +60,35 @@ test("the writer keeps more than the old message window and appends new turns wi
   expect(result.first).toHaveLength(112);
   expect(JSON.stringify(result.first)).toContain("chess engine 0");
   expect(result.second.slice(0, -2)).toEqual(result.first.slice(0, -1));
-  expect(result.archived).toBe(111);
+  expect(result.archived).toBe(result.count + 1);
 });
 
 test("token pressure compacts older completed exchanges while retaining another person's pending reply and its parent", async () => {
   const result = await contextProcess("compact");
-  expect(result.compactions).toBeGreaterThan(0);
+  expect(result.compactions).toBe(1);
   expect(result.summary).toContain("Earlier chat");
-  expect(result.archived).toBe(111);
-  expect(result.remaining).toBeLessThan(110);
+  expect(result.archived).toBe(result.count + 1);
+  expect(result.remaining).toBeLessThan(result.count);
   expect(JSON.stringify(result.first)).toContain("chess engine 0");
   expect(JSON.stringify(result.first)).toContain("chess engine 1");
-  expect(JSON.stringify(result.first)).toContain("chess engine 109");
+  expect(JSON.stringify(result.first)).toContain("chess engine 899");
   expect(JSON.stringify(result.first)).not.toContain("compaction is pending or failed");
 });
 
 test("a summarizer failure preserves the archive and serves a bounded request with an explicit context gap", async () => {
   const result = await contextProcess("failure");
   expect(result.summary).toBeNull();
-  expect(result.remaining).toBe(110);
-  expect(result.archived).toBe(111);
+  expect(result.remaining).toBe(result.count);
+  expect(result.archived).toBe(result.count + 1);
   expect(JSON.stringify(result.first)).toContain("compaction is pending or failed");
   expect(JSON.stringify(result.first)).toContain("chess engine 0");
+  expect(JSON.stringify(result.first)).toContain("chess engine 899");
+});
+
+test("a conversation beyond the former 20k budget stays verbatim below 192k", async () => {
+  const result = await contextProcess("medium");
+  expect(result.compactions).toBe(0);
+  expect(result.remaining).toBe(result.count);
+  expect(result.summary).toBeNull();
   expect(JSON.stringify(result.first)).toContain("chess engine 109");
 });
