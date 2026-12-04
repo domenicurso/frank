@@ -22,7 +22,8 @@ test("room history uses real assistant turns and named human messages in chronol
   snapshot.visibleMessages.reverse();
   const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
   expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "user"]);
-  expect(messages[1]?.content).toBe("5 months and you open with a performance review");
+  expect(messages[1]?.content).toContain("5 months and you open with a performance review");
+  expect(messages[1]?.content).toContain("Frank sent message frank at");
   expect(messages[2]?.content).toContain("youre so forced");
   expect(messages[2]?.content).toContain("dom");
   expect(messages.filter((message) => String(message.content).includes("youre so forced"))).toHaveLength(1);
@@ -82,4 +83,17 @@ test("interleaved speakers get separate focused turns and only their relevant im
   snapshot.anchorMessageId = sam.id;
   const samTurn = await buildCharacterConversation(snapshot, new AbortController().signal);
   expect(samTurn.at(-1)?.content).toContain("respond ONLY to Sam [message sam-question]");
+});
+
+
+test("a queued earlier comment cannot be treated as a response to Frank’s later answer", async () => {
+  const seb = conversationMessage({ id: "seb", authorId: "seb", authorName: "Seb", content: "kino is ball knowledge frank",
+    createdAt: "2026-12-04T03:27:00Z" });
+  const later = conversationMessage({ id: "answer-to-mechanical", authorId: "frank", fromBot: true,
+    content: "gruppa krovi is a classic", createdAt: "2026-12-04T03:27:10Z" });
+  const snapshot = conversationSnapshot();
+  Object.assign(snapshot, { visibleMessages: [seb, later], focusMessages: [seb], focusAuthorId: "seb", anchorMessageId: "seb" });
+  const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
+  expect(messages.at(-1)?.content).toContain("AFTER the current sender spoke: answer-to-mechanical");
+  expect(messages.at(-1)?.content).toContain("could not have been replying to those later statements");
 });

@@ -1,3 +1,4 @@
+import { conversationTime } from "@/conversation/time";
 import type { ModelMessage, UserContent } from "ai";
 import { prepareConversationMedia } from "@/character/media";
 import { conversationMessages } from "@/conversation/conversationContext";
@@ -11,10 +12,10 @@ export async function buildCharacterConversation(snapshot: ResponseSnapshot, sig
   const messages: ModelMessage[] = [];
   for (const message of visible) {
     if (message.fromBot) {
-      messages.push({ role: "assistant", content: humanizeDiscordContent(message) });
+      messages.push({ role: "assistant", content: `[Frank sent message ${message.id} at ${conversationTime(message.createdAt)}${message.replyToMessageId ? `; replying to ${message.replyToMessageId}` : ""}]\n${humanizeDiscordContent(message)}` });
       continue;
     }
-    const text = `[message ${message.id}] ${renderVisibleMessage(message, visible)}`;
+    const text = `[message ${message.id} at ${conversationTime(message.createdAt)}] ${renderVisibleMessage(message, visible)}`;
     const visuals = media.filter((attachment) => attachment.messageId === message.id);
     const content: UserContent = [{ type: "text", text }];
     for (const attachment of visuals) {

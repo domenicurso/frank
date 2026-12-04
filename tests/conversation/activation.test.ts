@@ -3,7 +3,7 @@ import * as ignores from "@/configuration/ignores";
 import { z } from "zod";
 import { assessSettledTurn, isAttentionCandidate } from "@/conversation/activation";
 import { decideAssessedAttention, type AttentionAssessment } from "@/conversation/attentionAssessment";
-import { conversationRuntime, conversationSettings as settings, conversationSnapshot } from "@tests/fixtures/conversation";
+import { conversationMessage, conversationRuntime, conversationSettings as settings, conversationSnapshot } from "@tests/fixtures/conversation";
 
 beforeEach(() => { spyOn(ignores, "isUserIgnored").mockResolvedValue(false); });
 afterEach(() => { spyOn(globalThis, "fetch").mockRestore(); spyOn(ignores, "isUserIgnored").mockRestore(); });
@@ -62,4 +62,20 @@ test("room questions require opportunistic mode and obey cooldown", () => {
   const opportunistic = { ...settings, attentionMode: "opportunistic" as const };
   expect(decideAssessedAttention({ assessment, settings: opportunistic, coolingDown: false })).toBe("respond");
   expect(decideAssessedAttention({ assessment, settings: opportunistic, coolingDown: true })).toBe("ignore");
+});
+
+
+test("attention infers the original addressee without seeing Frank statements sent afterward", async () => {
+  const snapshot = conversationSnapshot();
+  snapshot.visibleMessages.push(conversationMessage({ id: "later", fromBot: true, authorId: "bot",
+    content: "this answer was sent afterward", createdAt: new Date(Date.parse(snapshot.createdAt) + 1000).toISOString() }));
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: Parameters<typeof fetch>[0], options?: Parameters<typeof fetch>[1]) => {
+    expect(String(options?.body)).toContain("youre so forced");
+    expect(String(options?.body)).not.toContain("this answer was sent afterward");
+    return Response.json({ id: "test", model: "test", choices: [{ index: 0,
+      message: { role: "assistant", content: JSON.stringify(followup) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  expect(await assessSettledTurn({ snapshot, runtime: conversationRuntime(snapshot), settings,
+    signal: new AbortController().signal })).toBe("respond");
 });

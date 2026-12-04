@@ -6,7 +6,7 @@ import { renderConversation } from "@/conversation/conversationContext";
 import type { ResponseSnapshot } from "@/character/types";
 
 export async function assessAttention(
-  snapshot: Pick<ResponseSnapshot, "visibleMessages" | "focusMessages">,
+  snapshot: Pick<ResponseSnapshot, "visibleMessages" | "focusMessages"> & Partial<Pick<ResponseSnapshot, "guildId" | "channelId" | "id" | "anchorMessageId">>,
   signal: AbortSignal,
 ): Promise<AttentionAssessment> {
   const { object } = await generateObject({
@@ -24,7 +24,8 @@ A criticism, correction, short question, or disagreement is substantive even wit
 Follow-ups can cross several minutes or come from a different person. Identify the conversational target from the actual words and reply relationships, not just the author or elapsed time.
 Is the room being asked a question or is Frank being invited into a bit? Otherwise choose none.
 Return only the categorical answers.`,
-    prompt: renderConversation(snapshot),
+    prompt: renderConversation({ ...snapshot, visibleMessages: snapshot.visibleMessages.filter(message =>
+      !(snapshot.focusMessages?.length) || Date.parse(message.createdAt) <= Math.max(...snapshot.focusMessages.map(focus => Date.parse(focus.createdAt)))) }),
   });
   return object;
 }
