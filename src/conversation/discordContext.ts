@@ -4,7 +4,7 @@ import type { Message } from "discord.js";
 import type { ChannelRuntimeProjection, VisibleMessage } from "@/conversation/contextTypes";
 import { FRANK_MAX_VISIBLE_MESSAGES } from "@/runtime/limits";
 
-function visibleDiscordMessage(message: Message): VisibleMessage {
+export function visibleDiscordMessage(message: Message): VisibleMessage {
   return {
     id: message.id,
     authorId: message.author.id,
@@ -16,6 +16,8 @@ function visibleDiscordMessage(message: Message): VisibleMessage {
     replyToMessageId: message.reference?.messageId ?? null,
     createdAt: message.createdAt.toISOString(),
     fromBot: message.author.id === client.user?.id,
+    mentionedUsers: [...message.mentions.users.values()].map(user => ({ id: user.id, username: user.username, displayName: user.displayName })),
+    lastEdit: message.editedAt ? { oldContent: null, editedAt: message.editedAt.toISOString() } : null,
     attachments: [...message.attachments.values()].map((attachment) => ({
       name: attachment.name ?? "attachment", url: attachment.url,
       contentType: attachment.contentType ?? "unknown",

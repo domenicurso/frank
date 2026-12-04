@@ -1,13 +1,12 @@
 import { emitTrace, traceModelStep } from "@/diagnostics/trace";
 import { stepCountIs, streamText, type TextStreamPart } from "ai";
 import { characterTools, resolveCharacterReply } from "@/character/actions";
-import { buildCharacterConversation } from "@/character/conversation";
+import { prepareCharacterContext } from "@/conversation/history/context";
 import { FRANK_CHARACTER_TIMEOUT_MS } from "@/runtime/limits";
 import { frankDebug } from "@/runtime/debug";
 import { summarizeBurstPlan, summarizeSnapshot } from "@/runtime/debugView";
 import { FRANK_CHARACTER_MODEL, openrouter } from "@/runtime/modelProvider";
 import { buildCharacterSystemPrompt } from "@/character/prompt";
-import { availableSharedGifs } from "@/media/sharedGifs";
 import { textChunks } from "@/character/textChunks";
 import type { ResponseSnapshot } from "@/character/types";
 
@@ -15,7 +14,7 @@ export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurst
   options: { abortSignal?: AbortSignal; initiativeReason?: string } = {}) {
   if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY missing");
   const abortSignal = options.abortSignal ?? AbortSignal.timeout(FRANK_CHARACTER_TIMEOUT_MS);
-  const messages = await buildCharacterConversation(snapshot, abortSignal);
+  const messages = await prepareCharacterContext(snapshot, abortSignal);
   const trace = { guildId: snapshot.guildId, channelId: snapshot.channelId, phase: "writer", turnId: snapshot.id, targetMessageId: snapshot.anchorMessageId };
   if (options.initiativeReason) messages.push({ role: "user", content:
     `You are initiating a follow-up rather than replying to the last message. Address this grounded reason briefly, or stay quiet if it no longer warrants a message. Do not add mentions. Follow-up context: ${options.initiativeReason}` });
@@ -39,7 +38,7 @@ export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurst
     maxRetries: 0, maxOutputTokens: 2048, temperature: 0.8, abortSignal,
     system: buildCharacterSystemPrompt(), messages, stopWhen: stepCountIs(2),
     tools: characterTools(snapshot),
-    activeTools: availableSharedGifs(snapshot).length ? undefined : ["react", "stay_quiet", "recall_memory"],
+    headers: { "x-session-id": `frank:${snapshot.guildId}:${snapshot.channelId}` },
   });
   const finalPlan = Promise.all([result.text, result.toolCalls]).then(([text, calls]) => {
     const plan = resolveCharacterReply({ text, calls, snapshot, maxMessages: maxBurstMessages });
@@ -53,14 +52,14 @@ export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurst
 async function* partialPlans(stream: AsyncIterable<TextStreamPart<ReturnType<typeof characterTools>>>) {
   let text = "";
   let recalling = false;
+  // Error parts finish the iterator; finalPlan owns the rejection after delivery consumes partials.
   for await (const part of stream) {
     if (part.type === "start-step") { text = ""; recalling = false; }
     if (part.type === "text-delta") text += part.text;
-    if (part.type === "tool-call" && part.toolName === "recall_memory") recalling = true;
+    if (part.type === "tool-call" && (part.toolName === "recall_memory" || part.toolName === "recall_conversation")) recalling = true;
     // A retrieval step can contain narration before its tool call; only its answer belongs in chat.
     if (part.type === "finish-step" && !recalling) {
       yield { action: "respond", chunks: textChunks(text), reactionEmoji: null, gifId: null };
     }
-    if (part.type === "error") throw part.error;
   }
 }

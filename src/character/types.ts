@@ -27,6 +27,7 @@ export type ConcernSnapshot = {
   focusMessages?: VisibleMessage[];
   focusEvents?: SnapshotFocusEvent[];
   visibleMessages: VisibleMessage[];
+  conversationHistory?: VisibleMessage[];
   pendingIntentContext?: PendingIntentContext | null;
   pendingIntent: PendingIntentContext | null;
   memory: SnapshotMemoryBlock[];

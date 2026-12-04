@@ -1,13 +1,17 @@
+import * as history from "@/conversation/history/context";
+import { buildCharacterConversation } from "@/character/conversation";
 import * as memory from "@/memory/recall";
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { createBurstPlanStream } from "@/character/writer";
 import { conversationSnapshot } from "@tests/fixtures/conversation";
 
 const previousKey = process.env.OPENROUTER_API_KEY;
+beforeEach(() => { spyOn(history, "prepareCharacterContext").mockImplementation(buildCharacterConversation); });
 afterEach(() => {
   spyOn(globalThis, "fetch").mockRestore();
   spyOn(memory, "recallMemory").mockRestore();
+  spyOn(history, "prepareCharacterContext").mockRestore();
   if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
   else process.env.OPENROUTER_API_KEY = previousKey;
 });
@@ -21,12 +25,13 @@ const requestSchema = z.object({
 function serveStream(delta: object, finishReason: string, inspect?: (body: z.infer<typeof requestSchema>) => void): void {
   spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const body = requestSchema.parse(JSON.parse(String(init?.body)));
+    expect(new Headers(init?.headers).get("x-session-id")).toBe("frank:guild:channel");
     inspect?.(body);
     expect(body.response_format).toBeUndefined();
     expect(body.max_tokens).toBe(2048);
     expect(body.temperature).toBe(0.8);
     expect(body.messages.some((message) => message.role === "assistant")).toBe(true);
-    expect(body.tools.map((entry) => entry.function.name)).toEqual(["recall_memory", "react", "stay_quiet"]);
+    expect(body.tools.map((entry) => entry.function.name)).toEqual(["recall_memory", "recall_conversation", "react", "send_gif", "stay_quiet"]);
     expect(JSON.stringify(body.messages)).not.toContain("Return action, chunks");
     const event = (value: object) => `data: ${JSON.stringify({ id: "reply", model: "test", ...value })}\n\n`;
     return new Response(event({ choices: [{ index: 0, delta, finish_reason: null }] }) +
@@ -113,4 +118,17 @@ test("the writer can search saved evidence and answer from its tool result in a 
   expect(JSON.stringify(partials)).not.toContain("let me check my memory first");
   expect(recall).toHaveBeenCalledWith("guild", { query: "chess", personId: "dom" });
   expect(calls).toBe(2);
+});
+
+
+test("a provider rejection finishes partial consumption and surfaces through the owned final plan", async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({
+    error: { message: "Key limit exceeded", code: 403 } }, { status: 403 }), { preconnect: globalThis.fetch.preconnect }));
+  const stream = await createBurstPlanStream(conversationSnapshot(), 5);
+  const failure = stream.finalPlan.then(() => null, error => error);
+  const partials = [];
+  for await (const partial of stream.partialObjectStream) partials.push(partial);
+  expect(await failure).toBeInstanceOf(Error);
+  expect(partials.flatMap(partial => partial.chunks)).toHaveLength(0);
 });

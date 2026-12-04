@@ -1,3 +1,4 @@
+import { recordConversationMessage } from "@/conversation/history/discord";
 import { isUserIgnored } from "@/configuration/ignores";
 import { ingestMessageCreate } from "@/conversation/ingress";
 import { frankDebug } from "@/runtime/debug";
@@ -33,12 +34,14 @@ export function stopProcessingCleanup() {
 }
 
 export async function execute(message: Message) {
-  if (!message.guild || message.author.bot || !message.channel.isTextBased()) {
+  if (!message.guild || !message.channel.isTextBased()) {
     return;
   }
 
   try {
     if (await isUserIgnored(message.guild.id, message.author.id)) return;
+    await recordConversationMessage(message);
+    if (message.author.bot) return;
     await ingestMessageCreate(message);
   } catch (error) {
     console.error("[Frank] Error ingesting message:", error);

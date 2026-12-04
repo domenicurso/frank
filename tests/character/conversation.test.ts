@@ -57,10 +57,11 @@ test("prepared images stay with their author instead of becoming the latest huma
   ];
   snapshot.focusMessages = [];
   const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
-  expect(messages).toHaveLength(3);
-  const content = messages[0]?.content;
+  expect(messages).toHaveLength(4);
+  const content = messages[2]?.content;
   expect(Array.isArray(content) && content.some((part) => part.type === "image")).toBe(true);
   expect(JSON.stringify(content)).toContain("look at this");
+  expect(JSON.stringify(content)).toContain("Current visual for message picture");
   expect(messages[1]?.content).toContain("what do you think");
 });
 
