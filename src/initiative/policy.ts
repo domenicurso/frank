@@ -4,7 +4,7 @@ import type { VisibleMessage } from "@/conversation/contextTypes";
 
 export const initiativeSchema = z.object({
   action: z.enum(["quiet", "follow_up"]),
-  kind: z.enum(["follow_up", "callback", "requested_reminder"]),
+  kind: z.enum(["follow_up", "callback", "requested_reminder", "social"]),
   sourceMessageId: z.string(),
   recipientId: z.string(),
   sourceQuote: z.string().max(400),
@@ -18,9 +18,11 @@ export function groundedInitiative(proposal: InitiativeProposal, messages: Visib
   if (proposal.action === "quiet") return null;
   const source = messages.find((message) => message.id === proposal.sourceMessageId);
   const due = Date.parse(proposal.dueAt);
-  if (!source || source.fromBot || source.authorId !== proposal.recipientId ||
+  const social = proposal.kind === "social" || proposal.kind === "callback";
+  if (!source || (!social && (source.fromBot || source.authorId !== proposal.recipientId)) ||
+    !messages.some(message => !message.fromBot && message.authorId === proposal.recipientId) ||
     !proposal.sourceQuote.trim() || !source.content.includes(proposal.sourceQuote) ||
-    !proposal.reason.trim() || !Number.isFinite(due) || due < now + 30 * 60_000 || due > now + 86400_000) return null;
+    !proposal.reason.trim() || !Number.isFinite(due) || due < now + (social ? 5 : 30) * 60_000 || due > now + (social ? 3600_000 : 86400_000)) return null;
   const requested = proposal.kind === "requested_reminder" && (source.mentionsBot || source.repliesToBot === true) &&
     !/\b(don[’']?t|do not|never|stop)\b/i.test(proposal.sourceQuote) &&
     /\b(remind me|ping me|notify me)\b/i.test(proposal.sourceQuote);
@@ -28,11 +30,11 @@ export function groundedInitiative(proposal: InitiativeProposal, messages: Visib
 }
 
 export function initiativeAllowed(options: {
-  now: number; lastActivityAt: number; plannedActivityAt: number; recentAttempts: number[];
+  now: number; lastActivityAt: number; recentAttempts: number[];
 }) {
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
     hour: "numeric", hourCycle: "h23" }).format(new Date(options.now)));
-  if (hour < 10 || hour >= 22 || options.lastActivityAt !== options.plannedActivityAt) return false;
+  if (hour < 10 || hour >= 22) return false;
   if (!Number.isFinite(options.lastActivityAt) || options.now - options.lastActivityAt < 5 * 60_000 ||
     options.now - options.lastActivityAt > 86400_000) return false;
   const today = options.recentAttempts.filter((at) => options.now - at < 86400_000);

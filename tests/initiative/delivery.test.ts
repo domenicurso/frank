@@ -81,16 +81,20 @@ test("delivery controls actual Discord mentions, persists sent state, and never 
   } finally { await rm(directory, { recursive: true }); }
 });
 
-test("opt-outs disable notifications while stale context and typing interruptions prevent delivery", async () => {
+test("opt-outs disable notifications while typing interruptions prevent delivery", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "frank-delivery-"));
   try {
     const optedOut = await deliveryProcess(path.join(directory, "opt.sqlite"), "opted_out");
     expect(optedOut.sends[0]?.allowedMentions.users).toEqual([]);
     expect(optedOut.sends[0]?.content).toBe("check the download");
-    for (const scenario of ["stale", "disabled", "ignored", "busy", "interrupted", "provider_error"]) {
+    const changed = await deliveryProcess(path.join(directory, "changed.sqlite"), "stale");
+    expect(changed.generated).toBe(1);
+    expect(changed.sends).toHaveLength(1);
+    for (const scenario of [ "disabled", "ignored", "busy", "interrupted", "provider_error"]) {
       const result = await deliveryProcess(path.join(directory, scenario + ".sqlite"), scenario);
       expect(result.sends).toHaveLength(0);
-      expect(result.generated).toBe(["stale", "disabled", "ignored", "busy"].includes(scenario) ? 0 : 1);
+      if (scenario === "busy") expect(result.status).toBe("planned");
+      expect(result.generated).toBe(["disabled", "ignored", "busy"].includes(scenario) ? 0 : 1);
     }
   } finally { await rm(directory, { recursive: true }); }
 });

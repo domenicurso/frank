@@ -38,6 +38,9 @@ async function tick(signal: AbortSignal) {
     order: [["dueAt", "ASC"]], limit: 10 });
   for (const record of due) {
     signal.throwIfAborted();
+    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    if (hour < 10 || hour >= 22) continue;
+    if (Date.now() - record.dueAt.getTime() > 86400_000) { await record.update({ status: "cancelled" }); continue; }
     try {
       await deliverInitiative(record, signal);
       if (record.status === "sent" && client.user) await learnSelfMemoryFromChannel({

@@ -26,7 +26,6 @@ async function stillCurrent(record: InitiativeRecord, baseline: ChannelRuntimePr
     relevantTypingWait(record.channelId, users) === 0 &&
     JSON.stringify(runtime.visibleMessages) === JSON.stringify(baseline.visibleMessages) &&
     initiativeAllowed({ now: Date.now(), lastActivityAt: Date.parse(runtime.lastHumanMessageAt ?? ""),
-      plannedActivityAt: record.activityAt.getTime(),
       recentAttempts: attempts.filter((attempt) => attempt.id !== record.id).map((attempt) => attempt.attemptedAt?.getTime() ?? 0) });
 }
 
@@ -41,17 +40,18 @@ export async function deliverInitiative(record: InitiativeRecord, signal: AbortS
   if (record.status !== "planned") return;
   const proposal = initiativeSchema.parse(JSON.parse(record.proposal));
   const runtime = await getChannelRuntime(record.guildId, record.channelId);
-  if (record.contextKey !== initiativeContextKey(runtime.visibleMessages) || !await stillCurrent(record, runtime)) {
+  if (proposal.kind === "requested_reminder" && !runtime.visibleMessages.some(message => message.id === proposal.sourceMessageId)) {
     await InitiativeRecord.update({ status: "cancelled" }, { where: { id: record.id, status: "planned" } });
     return;
   }
+  if (!await stillCurrent(record, runtime)) return;
   if (!await claimInitiative(record.id)) return;
   const snapshot = initiativeSnapshot(record, runtime);
   snapshot.memory = await retrieveProfileMemory(record.guildId, runtime.visibleMessages, { focusUserId: record.recipientId });
   const settings = await getFrankGuildSettings(record.guildId);
   const stream = await createBurstPlanStream(snapshot, settings.maxBurstMessages, { abortSignal: signal,
     initiativeReason: JSON.stringify({ reason: proposal.reason, sourceQuote: proposal.sourceQuote,
-      recipientId: proposal.recipientId }) });
+      recipientId: proposal.recipientId, originalContextChanged: record.contextKey !== initiativeContextKey(runtime.visibleMessages) }) });
   const plan = await stream.finalPlan;
   const channel = await client.channels.fetch(record.channelId);
   if (!channel?.isTextBased() || !channel.isSendable() || plan.action !== "respond") return;

@@ -28,12 +28,11 @@ test("a model's wish to notify is insufficient without an explicit request direc
   expect(groundedInitiative({ ...proposal, sourceQuote: casual.content }, [casual], now)?.notify).toBe(false);
 });
 
-test("quiet hours, stale context, daily budget, and spacing are harness decisions", () => {
-  const options = { now, lastActivityAt: now - 600_000, plannedActivityAt: now - 600_000, recentAttempts: [] };
+test("quiet hours, recent activity, daily budget, and spacing are harness decisions", () => {
+  const options = { now, lastActivityAt: now - 600_000, recentAttempts: [] };
   expect(initiativeAllowed(options)).toBe(true);
   expect(initiativeAllowed({ ...options, now: Date.parse("2026-12-03T04:00:00Z") })).toBe(false);
   expect(initiativeAllowed({ ...options, now: Date.parse("2026-12-03T14:00:00Z") })).toBe(false);
-  expect(initiativeAllowed({ ...options, plannedActivityAt: now - 700_000 })).toBe(false);
   expect(initiativeAllowed({ ...options, recentAttempts: [now - 3600_000] })).toBe(false);
   expect(initiativeAllowed({ ...options, recentAttempts: [now - 5 * 3600_000, now - 10 * 3600_000] })).toBe(false);
   expect(initiativeAllowed({ ...options, lastActivityAt: NaN })).toBe(false);
@@ -51,4 +50,13 @@ test("notification opt-outs, ignores, and a 24-hour per-person budget override t
 test("edits and deletions change the planning context even without a new human timestamp", () => {
   expect(initiativeContextKey([source])).not.toBe(initiativeContextKey([{ ...source, content: "cancel that" }]));
   expect(initiativeContextKey([source])).not.toBe(initiativeContextKey([]));
+});
+
+test("social callbacks can use Frank’s own topic without a deadline or notification", () => {
+  const frank = conversationMessage({ id: "bot", authorId: "frank", fromBot: true, content: "that trailer looks good" });
+  const social = { ...proposal, kind: "social" as const, sourceMessageId: frank.id, sourceQuote: frank.content,
+    dueAt: new Date(now + 5 * 60_000).toISOString() };
+  expect(groundedInitiative(social, [source, frank], now)?.notify).toBe(false);
+  expect(groundedInitiative({ ...social, dueAt: new Date(now + 61 * 60_000).toISOString() }, [source, frank], now)).toBeNull();
+  expect(groundedInitiative({ ...proposal, recipientId: "other" }, [source, conversationMessage({ authorId: "other" })], now)).toBeNull();
 });
