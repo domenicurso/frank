@@ -9,7 +9,7 @@ import type { VisibleMessage } from "@/conversation/contextTypes";
 
 export async function extractSelfMemory(options: {
   messages: VisibleMessage[]; existing: MemoryEvidence[]; botId: string; abortSignal?: AbortSignal;
-}): Promise<SelfMemoryItem[]> {
+}): Promise<SelfMemoryItem[] | null> {
   if (!process.env.OPENROUTER_API_KEY || !options.messages.some((message) => message.authorId === options.botId && message.fromBot)) return [];
   const ownIds = new Set(options.messages.filter((message) => message.fromBot && message.authorId === options.botId).map((message) => message.id));
   const schema = z.object({ items: z.array(selfMemoryItemSchema.extend({ sourceMessageIds:
@@ -34,6 +34,6 @@ Each item must cite Frank's message ids. Prefer a few useful memories over a tra
   } catch (error) {
     if (options.abortSignal?.aborted) throw error;
     logError("memory", "Frank self-memory extraction failed", error);
-    return [];
+    return null;
   }
 }

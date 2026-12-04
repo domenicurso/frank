@@ -26,6 +26,8 @@ export function buildProfileFromEvidence(subject: MemorySubject, evidence: Memor
 export function buildRetrievalSummary(profile: MemoryProfile) { return profile.summary; }
 
 export function compactProfileLines(profile: MemoryProfile) {
-  return [profile.summary, ...Object.entries(profile.profile).flatMap(([category, values]) =>
-    values.slice(0, 2).map((value) => `${category}: ${value}`)).slice(0, 6)].filter(Boolean);
+  const categories = Object.entries(profile.profile);
+  const first = categories.flatMap(([category, values]) => values[0] ? [`${category}: ${values[0]}`] : []);
+  const second = categories.flatMap(([category, values]) => values[1] ? [`${category}: ${values[1]}`] : []);
+  return [...first, ...second].slice(0, 8);
 }

@@ -1,3 +1,4 @@
+import { checkpointMemory, unseenMemoryMessages } from "@/memory/checkpoint";
 import { logError } from "@/log";
 import { buildProfileFromEvidence } from "@/memory/profile";
 import { storedMemoryEvidence } from "@/memory/profiles";
@@ -32,8 +33,11 @@ export async function learnSelfMemoryFromChannel(options: {
   await ensureSelfProfile(options.guildId, options.identity);
   const runtime = await getChannelRuntime(options.guildId, options.channelId);
   const messages = runtime.visibleMessages.slice(-40);
+  const fresh = await unseenMemoryMessages(options.guildId, `self:${options.channelId}`, messages.filter(message => message.fromBot));
+  if (!fresh.length) return;
   const existing = (await listMemoryEvidence(options.guildId, "user", options.identity.id)).map(storedMemoryEvidence);
   const items = await extractSelfMemory({ messages, existing, botId: options.identity.id, abortSignal: options.abortSignal });
+  if (items === null) return;
   let changed = false;
   for (const item of items) {
     const candidate = selfMemoryCandidate(item, { messages, existing, guildId: options.guildId,
@@ -48,6 +52,7 @@ export async function learnSelfMemoryFromChannel(options: {
     }
   }
   if (changed) await saveSelfProfile(options.guildId, options.identity);
+  await checkpointMemory(options.guildId, `self:${options.channelId}`, messages.filter(message => message.fromBot));
 }
 
 export async function retrieveSelfMemory(guildId: string, identity: SelfIdentity) {
