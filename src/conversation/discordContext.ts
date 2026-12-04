@@ -1,3 +1,4 @@
+import { isDebugMessage } from "@/diagnostics/traceFormat";
 import { client } from "@/client";
 import type { Message } from "discord.js";
 import type { ChannelRuntimeProjection, VisibleMessage } from "@/conversation/contextTypes";
@@ -53,6 +54,6 @@ async function fetchConversation(runtime: ChannelRuntimeProjection): Promise<Vis
     const parent = await channel.messages.fetch(id).catch(() => null);
     if (parent) messages.set(parent.id, parent);
   }
-  return [...messages.values()].filter((message) => !message.author.bot || message.author.id === client.user?.id)
+  return [...messages.values()].filter((message) => !isDebugMessage(message) && (!message.author.bot || message.author.id === client.user?.id))
     .map(visibleDiscordMessage);
 }

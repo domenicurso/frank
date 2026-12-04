@@ -1,3 +1,4 @@
+import { applyDebugAction } from "./debug";
 import { z } from "zod";
 import { updateGuildConfig } from "@/database";
 import { FRANK_MAX_BURST_MESSAGES } from "@/runtime/limits";
@@ -15,6 +16,7 @@ async function saveSettings(guildId: string, updates: Parameters<typeof updateGu
 
 export async function applyConfigAction(context: PanelContext, session: ConfigSession, values: string[]) {
   const value = values[0] ?? session.value;
+  if (session.action.startsWith("debug_")) return applyDebugAction(context.guildId, session, value);
   const result: { page: ConfigPage; person?: string; notice?: string } = { page: "conversation" };
   switch (session.action) {
     case "page": return { page: pageSchema.parse(value) };

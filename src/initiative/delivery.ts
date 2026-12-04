@@ -3,6 +3,7 @@ import { FrankConversationLaneRecord } from "@/scheduling/store";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { client } from "@/client";
+import { isDebugMessage } from "@/diagnostics/traceFormat";
 import { createBurstPlanStream } from "@/character/writer";
 import { getFrankGuildSettings, isFrankChannelAllowed } from "@/configuration/settings";
 import { retrieveProfileMemory } from "@/memory";
@@ -80,8 +81,8 @@ async function sendInitiativeChunks(options: SendOptions) {
       { signal: options.signal });
     options.signal.throwIfAborted();
     if (!await stillCurrent(options.record, baseline)) break;
-    const latest = await options.channel.messages.fetch({ limit: 1 });
-    if (latest.first()?.id !== baseline.visibleMessages.at(-1)?.id) break;
+    const latest = await options.channel.messages.fetch({ limit: 100 });
+    if (latest.find(message => !isDebugMessage(message))?.id !== baseline.visibleMessages.at(-1)?.id) break;
     const ping = first && options.notify && !await isNotificationOptedOut(options.record.guildId, options.record.recipientId);
     // Reserve notifications before I/O so an ambiguous send cannot cause a second ping.
     if (ping) await options.record.update({ pinged: true });

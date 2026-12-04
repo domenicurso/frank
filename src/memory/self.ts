@@ -36,7 +36,8 @@ export async function learnSelfMemoryFromChannel(options: {
   const fresh = await unseenMemoryMessages(options.guildId, `self:${options.channelId}`, messages.filter(message => message.fromBot));
   if (!fresh.length) return;
   const existing = (await listMemoryEvidence(options.guildId, "user", options.identity.id)).map(storedMemoryEvidence);
-  const items = await extractSelfMemory({ messages, existing, botId: options.identity.id, abortSignal: options.abortSignal });
+  const items = await extractSelfMemory({ messages, existing, botId: options.identity.id, abortSignal: options.abortSignal,
+    trace: { guildId: options.guildId, channelId: options.channelId, phase: "memory.self" } });
   if (items === null) return;
   let changed = false;
   for (const item of items) {

@@ -11,7 +11,10 @@ const program = `
     const sends = []; let runtime; let generated = 0;
     const channel = { isTextBased: () => true, isSendable: () => true,
       sendTyping: async () => { if (scenario === "interrupted") runtime.lastHumanMessageAt = new Date(now).toISOString(); },
-      messages: { fetch: async () => ({ first: () => ({ id: runtime.visibleMessages.at(-1).id }) }) },
+      messages: { fetch: async () => [
+        ...(scenario === "debug" ? [{ id: "trace", embeds: [{ footer: { text: "frank:debug:v1" } }] }] : []),
+        { id: runtime.visibleMessages.at(-1).id, embeds: [] }
+      ] },
       send: async options => { sends.push(options); return { id: "sent" + sends.length, content: options.content, createdAt: new Date() }; } };
     mock.module("@/client", () => ({ client: { isReady: () => true,
       user: { id: "bot", username: "Frank" }, channels: { fetch: async () => channel } } }));
@@ -78,6 +81,9 @@ test("delivery controls actual Discord mentions, persists sent state, and never 
     expect(result.sends).toEqual([{ content: "<@dom> check the download", allowedMentions: { parse: [], users: ["dom"], repliedUser: false } }]);
     expect(result.generated).toBe(1);
     expect(result.status).toBe("sent");
+    const debug = await deliveryProcess(path.join(directory, "debug.sqlite"), "debug");
+    expect(debug.sends).toHaveLength(1);
+    expect(debug.status).toBe("sent");
   } finally { await rm(directory, { recursive: true }); }
 });
 

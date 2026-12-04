@@ -1,3 +1,4 @@
+import { emitTrace, traceModelStep } from "@/diagnostics/trace";
 import { generateText, stepCountIs } from "ai";
 import { FRANK_PROCESSOR_MODEL, openrouter } from "@/runtime/modelProvider";
 import { logError } from "@/log";
@@ -6,12 +7,14 @@ import { memoryLearningTools, type MemoryLearning } from "@/memory/learningTools
 import type { VisibleMessage } from "@/conversation/contextTypes";
 
 export async function extractMemoryWithModel(guildId: string, messages: VisibleMessage[],
-  options: { abortSignal?: AbortSignal; contextMessages?: VisibleMessage[] } = {}): Promise<MemoryLearning | null> {
+  options: { abortSignal?: AbortSignal; contextMessages?: VisibleMessage[]; channelId?: string } = {}): Promise<MemoryLearning | null> {
   if (!process.env.OPENROUTER_API_KEY || messages.length === 0) return null;
   const people = await memoryDirectory(guildId, options.contextMessages ?? messages);
   const learner = memoryLearningTools(guildId, { fresh: messages, messages: options.contextMessages ?? messages, people });
+  const trace = options.channelId ? { guildId, channelId: options.channelId, phase: "memory.learn" } : undefined;
+  emitTrace(trace, { kind: "input", label: "New messages and people", data: { people, messages } });
   try {
-    await generateText({ model: openrouter(FRANK_PROCESSOR_MODEL), maxRetries: 0, maxOutputTokens: 1200,
+    await generateText({ onStepFinish: step => traceModelStep(trace, step), model: openrouter(FRANK_PROCESSOR_MODEL), maxRetries: 0, maxOutputTokens: 1200,
       stopWhen: stepCountIs(3), abortSignal: options.abortSignal ? AbortSignal.any([options.abortSignal, AbortSignal.timeout(18_000)]) : AbortSignal.timeout(18_000),
       system: `You manage Frank's memory. Read the new chat and decide what matters for future conversations.
 Remember concrete interests, friends and relationships, current plans, meaningful personal events, preferences, and recurring bits.
@@ -30,6 +33,7 @@ Use recall_person to inspect memory, then propose_memory to stage at most eight 
     return learner.changes;
   } catch (error) {
     if (options.abortSignal?.aborted) throw error;
+    emitTrace(trace, { kind: "error", label: "Learning failed", data: error });
     logError("memory", "Memory agent failed; batch remains eligible for retry", error); return null;
   }
 }

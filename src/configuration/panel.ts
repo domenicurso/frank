@@ -1,3 +1,4 @@
+import { debugControls } from "./debug";
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type InteractionEditReplyOptions } from "discord.js";
 import { getGuildConfig } from "@/database";
 import { getFrankGuildSettings } from "@/configuration/settings";
@@ -13,7 +14,7 @@ export async function renderConfigPanel(context: PanelContext, page: ConfigPage,
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("## Frank settings\nOnly you can see this panel. Changes save immediately."));
   const selected = context.admin ? page : "followups";
   const pages = context.admin ? configPages : ["followups"] as const;
-  const labels = { conversation: "Conversation & cooldown", channels: "Channels", people: "People & ignores", followups: "Follow-ups & notifications" };
+  const labels = { conversation: "Conversation & cooldown", channels: "Channels", people: "People & ignores", followups: "Follow-ups & notifications", debug: "Debug" };
   container.addActionRowComponents(selectControl(context.owner, { action: "page", placeholder: "Settings section", selected,
     choices: pages.map((value) => ({ value, label: labels[value] })) }));
   if (options.notice) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(options.notice));
@@ -24,6 +25,7 @@ export async function renderConfigPanel(context: PanelContext, page: ConfigPage,
     channelControls(container, context.owner, { allow: configuredChannels(config.whitelistedChannels), deny: configuredChannels(config.blacklistedChannels) });
   }
   if (selected === "people") await peopleControls(container, context, options.person);
+  if (selected === "debug") await debugControls(container, context);
   if (selected === "followups") await followupControls(container, context);
   return { flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { parse: [] } } satisfies InteractionEditReplyOptions;
 }

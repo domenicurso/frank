@@ -1,3 +1,4 @@
+import { emitTrace } from "@/diagnostics/trace";
 import { generateObject } from "ai";
 import { attentionAssessmentSchema, type AttentionAssessment } from "@/conversation/attentionAssessment";
 import { FRANK_ATTENTION_TIMEOUT_MS } from "@/runtime/limits";
@@ -27,5 +28,7 @@ Return only the categorical answers.`,
     prompt: renderConversation({ ...snapshot, visibleMessages: snapshot.visibleMessages.filter(message =>
       !(snapshot.focusMessages?.length) || Date.parse(message.createdAt) <= Math.max(...snapshot.focusMessages.map(focus => Date.parse(focus.createdAt)))) }),
   });
+  if (snapshot.guildId && snapshot.channelId) emitTrace({ guildId: snapshot.guildId, channelId: snapshot.channelId,
+    phase: "attention", turnId: snapshot.id, targetMessageId: snapshot.anchorMessageId }, { kind: "decision", label: "Attention assessment", data: object });
   return object;
 }

@@ -1,3 +1,4 @@
+import { emitTrace } from "@/diagnostics/trace";
 import { retrieveProfileMemory } from "@/memory";
 import { generateObject } from "ai";
 import { FRANK_PROCESSOR_MODEL, openrouter } from "@/runtime/modelProvider";
@@ -23,5 +24,8 @@ Use an ISO dueAt timestamp; local time is America/New_York. For quiet use empty 
       messages: runtime.visibleMessages.slice(-30).map(({ id, authorId, content, fromBot, createdAt }) =>
         ({ id, authorId, content, fromBot, createdAt })) }),
   });
-  return groundedInitiative(object, runtime.visibleMessages, now);
+  const proposal = groundedInitiative(object, runtime.visibleMessages, now);
+  emitTrace({ guildId: runtime.guildId, channelId: runtime.channelId, phase: "initiative" },
+    { kind: "decision", label: "Initiative assessment", data: { raw: object, accepted: proposal } });
+  return proposal;
 }

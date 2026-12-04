@@ -15,7 +15,7 @@ export async function extractMemoryFromChannel(guildId: string, channelId: strin
   const messages = runtime.visibleMessages.filter(message => !message.fromBot).slice(-FRANK_MEMORY_BATCH_SIZE);
   const fresh = await unseenMemoryMessages(guildId, channelId, messages);
   if (!fresh.length) return;
-  const evidence = await extractMemoryWithModel(guildId, fresh, { ...options, contextMessages: messages });
+  const evidence = await extractMemoryWithModel(guildId, fresh, { ...options, contextMessages: messages, channelId });
   if (evidence === null) return;
   for (const name of evidence.names) await learnPersonName(guildId, name, messages);
   for (const item of evidence.memories) {

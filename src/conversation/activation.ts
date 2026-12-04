@@ -1,3 +1,4 @@
+import { emitTrace } from "@/diagnostics/trace";
 import { assessAttention } from "@/conversation/attentionClassifier";
 import { isIgnoredSnapshot } from "@/configuration/ignorePolicy";
 import { decideAssessedAttention, isExplicitlyAddressed } from "@/conversation/attentionAssessment";
@@ -21,7 +22,12 @@ export async function assessSettledTurn(options: {
   const reason = options.snapshot.attentionDecision.reason;
   if (reason === "direct_mention" && !options.settings.allowedMentions) return "ignore";
   if (reason === "reply_to_bot" && !options.settings.allowedReplies) return "ignore";
-  if (isExplicitlyAddressed(options.snapshot)) return "respond";
+  if (isExplicitlyAddressed(options.snapshot)) {
+    emitTrace({ guildId: options.snapshot.guildId, channelId: options.snapshot.channelId, phase: "attention",
+      turnId: options.snapshot.id, targetMessageId: options.snapshot.anchorMessageId },
+      { kind: "decision", label: "Direct address", data: { action: "respond", reason } });
+    return "respond";
+  }
   try {
     const assessment = await assessAttention(options.snapshot, options.signal);
     return decideAssessedAttention({

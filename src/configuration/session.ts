@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { PermissionFlagsBits, type PermissionsBitField } from "discord.js";
 
-export const configPages = ["conversation", "channels", "people", "followups"] as const;
+export const configPages = ["conversation", "channels", "people", "followups", "debug"] as const;
 export const pageSchema = z.enum(configPages);
 export type ConfigPage = z.infer<typeof pageSchema>;
 const actionSchema = z.enum(["page", "attention", "mentions", "replies", "reactions", "cap", "cooldown",
   "cooldown_form", "cooldown_save", "allow", "deny", "clear_channels", "person", "ignore", "unignore",
-  "ignore_form", "ignore_save", "initiative", "notifications"]);
+  "ignore_form", "ignore_save", "initiative", "notifications", "debug_enabled", "debug_tools", "debug_output", "debug_inputs", "debug_decisions", "debug_destination", "debug_same"]);
 const sessionSchema = z.object({ owner: z.string().regex(/^\d+$/), expires: z.coerce.number().int().positive(),
   action: actionSchema, value: z.string().max(40) });
 export type ConfigSession = z.infer<typeof sessionSchema>;

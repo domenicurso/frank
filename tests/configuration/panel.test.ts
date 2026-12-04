@@ -1,3 +1,4 @@
+import * as traces from "@/diagnostics/traceSettings";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import * as database from "@/database";
@@ -10,6 +11,7 @@ const owner = "123456789012345678";
 const context = { owner, guildId: "guild", channelId: "channel", admin: true };
 afterEach(() => {
   spyOn(database, "getGuildConfig").mockRestore();
+  spyOn(traces, "getTraceSettings").mockRestore();
   spyOn(ignores, "listUserIgnores").mockRestore();
   spyOn(initiative, "channelInitiativeEnabled").mockRestore();
   spyOn(initiative, "isNotificationOptedOut").mockRestore();
@@ -63,4 +65,18 @@ test("configuration controls enforce owner, expiry, guild context, and live perm
   expect(configAccess(session, { ...viewer, permissions: null })).not.toBeNull();
   expect(configAccess({ ...session, action: "notifications" }, { ...viewer, permissions: null })).toBeNull();
   expect(() => parseConfigSession("frankcfg:bad")).toThrow();
+});
+
+
+test("debug controls are manager-only and expose output, inputs, tools, decisions, and destination", async () => {
+  spyOn(traces, "getTraceSettings").mockResolvedValue({ enabled: true, tools: true, output: true, inputs: false, decisions: true, destination: null });
+  const panel = await renderConfigPanel(context, "debug");
+  const body = JSON.stringify(panel.components.map(component => component.toJSON()));
+  expect(body).toContain("Raw model output");
+  expect(body).toContain("Tool calls and results");
+  expect(body).toContain("Same channel as the conversation");
+  expect(body).toContain(":debug_inputs:true");
+  expect(body).toContain(":debug_destination:");
+  const session = parseConfigSession(configId(owner, "debug_enabled", "true"));
+  expect(configAccess(session, { id: owner, guildId: context.guildId, permissions: null })).not.toBeNull();
 });
