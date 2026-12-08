@@ -16,7 +16,7 @@ test("compaction retains a recent token budget and preserves pending messages wi
   expect(batch.messages.some(message => message.id === "0005" || message.id === "0002")).toBe(false);
   expect(batch.retainedIds).toEqual(["0002", "0005"]);
   expect(batch.messages.reduce((sum, message) => sum + messageTokens(message), 0)).toBeLessThanOrEqual(HISTORY_COMPACTION_BATCH);
-  expect(batch.messages.reduce((sum, message) => sum + messageTokens(message), 0)).toBeGreaterThan(140_000);
+  expect(batch.messages.reduce((sum, message) => sum + messageTokens(message), 0)).toBeGreaterThan(11_000);
   expect(batch.through?.id).not.toBe(messages.at(-1)?.id);
 });
 

@@ -4,8 +4,9 @@ import type { VisibleMessage } from "@/conversation/contextTypes";
 export const HISTORY_INPUT_BUDGET = 32_000;
 export const HISTORY_RECENT_BUDGET = 8_000;
 export const HISTORY_DIGEST_BUDGET = 2_500;
-// A larger one-time batch drains transcripts accumulated under the old 192k budget.
-export const HISTORY_COMPACTION_BATCH = 160_000;
+// Drain old transcripts incrementally; compaction must not recreate a full-history request.
+export const HISTORY_COMPACTION_BATCH = 12_000;
+export const HISTORY_COMPACTION_INPUT_BUDGET = 16_000;
 
 // OpenRouter has no local Gemini tokenizer. UTF-8 bytes provide an approximate text budget;
 // actual input and cached-token counts remain available in the model usage trace.
