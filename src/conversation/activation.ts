@@ -1,3 +1,4 @@
+import { FRANK_CONTINUATION_WINDOW_MS } from "@/runtime/limits";
 import { emitTrace } from "@/diagnostics/trace";
 import { assessAttention } from "@/conversation/attentionClassifier";
 import { isIgnoredSnapshot } from "@/configuration/ignorePolicy";
@@ -8,7 +9,7 @@ import type { ResponseSnapshot } from "@/character/types";
 
 export function isAttentionCandidate(runtime: ChannelRuntimeProjection, settings: FrankGuildSettings): boolean {
   return settings.enabled && ((settings.attentionMode === "opportunistic" && settings.opportunismLevel > 0) ||
-    (runtime.lastBotSentAt !== null && Date.now() - Date.parse(runtime.lastBotSentAt) < 15 * 60_000));
+    (runtime.lastBotSentAt !== null && Date.now() - Date.parse(runtime.lastBotSentAt) < FRANK_CONTINUATION_WINDOW_MS));
 }
 
 export async function assessSettledTurn(options: {
@@ -28,6 +29,7 @@ export async function assessSettledTurn(options: {
       { kind: "decision", label: "Direct address", data: { action: "respond", reason } });
     return "respond";
   }
+  if (!isAttentionCandidate(options.runtime, options.settings) || !hasAmbientSignal(options.snapshot)) return "ignore";
   try {
     const assessment = await assessAttention(options.snapshot, options.signal);
     return decideAssessedAttention({
@@ -39,7 +41,17 @@ export async function assessSettledTurn(options: {
   } catch (error) {
     if (options.signal.aborted) throw error;
     console.error("[Frank] Attention assessment unavailable", error);
-    // The character retains a silence action if this preliminary check fails.
-    return isAttentionCandidate(options.runtime, options.settings) ? "respond" : "ignore";
+    // Uncertain ambient attention must not escalate a failed check into a writer call.
+    return "ignore";
   }
+}
+
+function hasAmbientSignal(snapshot: ResponseSnapshot): boolean {
+  const focus = snapshot.focusMessages ?? snapshot.visibleMessages.filter(message => message.id === snapshot.anchorMessageId);
+  return focus.some(message => {
+    const parent = snapshot.visibleMessages.find(previous => previous.id === message.replyToMessageId);
+    if (parent && !parent.fromBot) return false;
+    if (message.attachments?.length) return true;
+    return message.content.trim().length > 0 && !/^(?:lol|lmao|lmfao|haha|ok|okay|k|thanks|thank you|ty|gn|goodnight)[.!\s]*$/i.test(message.content.trim());
+  });
 }

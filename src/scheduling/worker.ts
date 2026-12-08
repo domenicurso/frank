@@ -1,8 +1,8 @@
 import { hydrateConversation } from "@/conversation/discordContext";
 import { retrieveArchivedGifs } from "@/media/library";
 import { assessSettledTurn, isAttentionCandidate } from "@/conversation/activation";
+import { settleDelayMs } from "@/conversation/settling";
 import { waitForTurn } from "@/conversation/turnTaking";
-import { setTimeout as settleWait } from "node:timers/promises";
 import { client } from "@/client";
 import {
   FRANK_BACKGROUND_JOB_CLAIM_BATCH,
@@ -237,20 +237,6 @@ function shouldCarryPendingIntent(reason: InvalidationReason | undefined) {
   ].includes(reason ?? "channel_shift");
 }
 
-function getSettleDelayMs(
-  event: Extract<DiscordEvent, { type: "message_create" }>,
-) {
-  if (event.repliesToBot) {
-    return 700;
-  }
-
-  if (event.mentionsBot && !isBareSummonContent(event.content)) {
-    return 700;
-  }
-
-  return FRANK_BURST_SETTLE_MS;
-}
-
 async function chooseExistingLane(
   event: Extract<DiscordEvent, { type: "message_create" }>,
 ) {
@@ -265,7 +251,7 @@ async function decideConcern(
   event: Extract<DiscordEvent, { type: "message_create" }>,
   existingLane: ConversationLane | null,
 ): Promise<ConcernDecision> {
-  const settleAt = new Date(Date.now() + getSettleDelayMs(event)).toISOString();
+  const settleAt = new Date(Date.now() + settleDelayMs(event)).toISOString();
   const isBareSummon = isBareSummonContent(event.content);
 
   if (event.repliesToBot && event.replyToMessageId) {
@@ -1104,16 +1090,8 @@ async function handleLaneGenerate(
   });
 
   if (snapshot) {
-    let action = await assessSettledTurn({ snapshot, settings, runtime, signal });
-    if (action === "wait") {
-      await settleWait(1200, undefined, { signal });
-      snapshot = await buildResponseSnapshot({
-        runtime: await getChannelRuntime(payload.guildId, payload.channelId),
-        concern: (await getConcern(resolvedConcern.id)) ?? resolvedConcern,
-        lane: resolvedLane, settings, compact,
-      });
-      action = snapshot ? await assessSettledTurn({ snapshot, settings, runtime, signal }) : "ignore";
-    }
+    // New messages enqueue their own settled revision; rechecking an unchanged unfinished turn bills twice.
+    const action = await assessSettledTurn({ snapshot, settings, runtime, signal });
     if (action !== "respond") snapshot = null;
   }
 

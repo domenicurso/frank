@@ -3,7 +3,11 @@ import * as ignores from "@/configuration/ignores";
 import { z } from "zod";
 import { assessSettledTurn, isAttentionCandidate } from "@/conversation/activation";
 import { decideAssessedAttention, type AttentionAssessment } from "@/conversation/attentionAssessment";
-import { conversationMessage, conversationRuntime, conversationSettings as settings, conversationSnapshot } from "@tests/fixtures/conversation";
+import { conversationMessage, conversationRuntime as fixtureRuntime, conversationSettings as settings, conversationSnapshot } from "@tests/fixtures/conversation";
+
+function conversationRuntime(snapshot: ReturnType<typeof conversationSnapshot>) {
+  return { ...fixtureRuntime(snapshot), lastBotSentAt: new Date(Date.now() - 2 * 60_000).toISOString() };
+}
 
 beforeEach(() => { spyOn(ignores, "isUserIgnored").mockResolvedValue(false); });
 afterEach(() => { spyOn(globalThis, "fetch").mockRestore(); spyOn(ignores, "isUserIgnored").mockRestore(); });
@@ -22,7 +26,7 @@ test("ignored users cannot bypass the ignore with a direct mention or reply", as
 
 const followup: AttentionAssessment = { addressee: "frank", relation: "followup_to_frank", content: "substantive", invitation: "none" };
 
-test("a five-minute follow-up reaches the live assessment and uses categorical answers", async () => {
+test("a two-minute follow-up reaches the live assessment and uses categorical answers", async () => {
   const snapshot = conversationSnapshot();
   const runtime = conversationRuntime(snapshot);
   expect(isAttentionCandidate(runtime, settings)).toBe(true);
@@ -78,4 +82,41 @@ test("attention infers the original addressee without seeing Frank statements se
   }, { preconnect: globalThis.fetch.preconnect }));
   expect(await assessSettledTurn({ snapshot, runtime: conversationRuntime(snapshot), settings,
     signal: new AbortController().signal })).toBe("respond");
+});
+
+test("ambient eligibility expires after three minutes while explicit mentions still respond", async () => {
+  const snapshot = conversationSnapshot();
+  const runtime = { ...conversationRuntime(snapshot), lastBotSentAt: new Date(Date.now() - 4 * 60_000).toISOString() };
+  const request = spyOn(globalThis, "fetch");
+  expect(isAttentionCandidate(runtime, settings)).toBe(false);
+  expect(await assessSettledTurn({ snapshot, runtime, settings, signal: new AbortController().signal })).toBe("ignore");
+  snapshot.attentionDecision.reason = "direct_mention";
+  expect(await assessSettledTurn({ snapshot, runtime, settings, signal: new AbortController().signal })).toBe("respond");
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("acknowledgements and explicit human replies skip the ambient classifier", async () => {
+  const request = spyOn(globalThis, "fetch");
+  const snapshot = conversationSnapshot();
+  const focus = snapshot.focusMessages?.[0];
+  if (!focus) throw new Error("Fixture requires a focused message");
+  focus.content = "lol";
+  expect(await assessSettledTurn({ snapshot, runtime: conversationRuntime(snapshot), settings,
+    signal: new AbortController().signal })).toBe("ignore");
+  focus.content = "why would you say that?";
+  focus.replyToMessageId = "other";
+  snapshot.visibleMessages.unshift(conversationMessage({ id: "other", authorId: "sam" }));
+  expect(await assessSettledTurn({ snapshot, runtime: conversationRuntime(snapshot), settings,
+    signal: new AbortController().signal })).toBe("ignore");
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("classifier failures stay quiet and caller cancellation still propagates", async () => {
+  spyOn(globalThis, "fetch").mockRejectedValue(new Error("provider unavailable"));
+  const snapshot = conversationSnapshot();
+  const options = { snapshot, runtime: conversationRuntime(snapshot), settings, signal: new AbortController().signal };
+  expect(await assessSettledTurn(options)).toBe("ignore");
+  const controller = new AbortController();
+  controller.abort(new Error("cancelled"));
+  await expect(assessSettledTurn({ ...options, signal: controller.signal })).rejects.toThrow();
 });
