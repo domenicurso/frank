@@ -3,17 +3,13 @@ import { applyMemoryProposal } from "@/memory/agentStore";
 import { client } from "@/client";
 import { extractMemoryWithModel } from "@/memory/extractionModel";
 import { learnSelfMemoryFromChannel } from "@/memory/self";
-import { getChannelRuntime } from "@/database/stateStore";
-import { completeLearningBatch, pendingLearningBatch, stageLearningMessages } from "./inbox";
+import { completeLearningBatch, pendingLearningBatch } from "./inbox";
 import { scheduleLearning } from "./scheduling";
 import type { DiscordEvent, PersistedEvent } from "@/conversation/eventTypes";
 
 export async function extractMemoryFromChannel(guildId: string, channelId: string, sourceEventId: string,
   options: { abortSignal?: AbortSignal } = {}) {
   const scope = { guildId, channelId };
-  const runtime = await getChannelRuntime(guildId, channelId);
-  // Seed the inbox from existing runtime state when upgrading an older installation.
-  await stageLearningMessages(scope, runtime.visibleMessages);
   const batch = await pendingLearningBatch(scope);
   if (!batch.dueAt) return;
   if (batch.dueAt.getTime() > Date.now()) { await scheduleLearning(scope); return; }

@@ -8,8 +8,10 @@ import type { FrankGuildSettings } from "@/configuration/types";
 import type { ResponseSnapshot } from "@/character/types";
 
 export function isAttentionCandidate(runtime: ChannelRuntimeProjection, settings: FrankGuildSettings): boolean {
-  return settings.enabled && ((settings.attentionMode === "opportunistic" && settings.opportunismLevel > 0) ||
-    (runtime.lastBotSentAt !== null && Date.now() - Date.parse(runtime.lastBotSentAt) < FRANK_CONTINUATION_WINDOW_MS));
+  if (!settings.enabled) return false;
+  if (settings.attentionMode === "opportunistic" && settings.opportunismLevel > 0) return true;
+  const elapsed = runtime.lastBotSentAt ? Date.now() - Date.parse(runtime.lastBotSentAt) : Infinity;
+  return elapsed < FRANK_CONTINUATION_WINDOW_MS || (elapsed < 15 * 60_000 && continuesSameExchange(runtime));
 }
 
 export async function assessSettledTurn(options: {
@@ -54,4 +56,13 @@ function hasAmbientSignal(snapshot: ResponseSnapshot): boolean {
     if (message.attachments?.length) return true;
     return message.content.trim().length > 0 && !/^(?:lol|lmao|lmfao|haha|ok|okay|k|thanks|thank you|ty|gn|goodnight)[.!\s]*$/i.test(message.content.trim());
   });
+}
+
+function continuesSameExchange(runtime: ChannelRuntimeProjection): boolean {
+  const lastBot = runtime.visibleMessages.findLastIndex(message => message.fromBot);
+  if (lastBot < 0) return false;
+  const previousSpeaker = runtime.visibleMessages.slice(0, lastBot).findLast(message => !message.fromBot);
+  const replies = runtime.visibleMessages.slice(lastBot + 1).filter(message => !message.fromBot);
+  return previousSpeaker !== undefined && replies.length > 0 &&
+    replies.every(message => message.authorId === previousSpeaker.authorId);
 }

@@ -72,3 +72,13 @@ test("failed learning leaves the durable checkpoint untouched for a lease retry"
   await expect(extractMemoryFromChannel("guild", "channel", "event")).rejects.toThrow("durable batch remains pending");
   expect(batch.complete).not.toHaveBeenCalled();
 });
+
+test("an empty durable inbox never backfills old runtime history into paid learning", async () => {
+  const batch = learningBatch();
+  batch.pending.mockResolvedValue({ messages: [], dueAt: null });
+  await extractMemoryFromChannel("guild", "channel", "legacy-event");
+  expect(store.getChannelRuntime).not.toHaveBeenCalled();
+  expect(inbox.stageLearningMessages).not.toHaveBeenCalled();
+  expect(batch.human).not.toHaveBeenCalled();
+  expect(batch.self).not.toHaveBeenCalled();
+});

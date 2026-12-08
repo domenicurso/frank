@@ -120,3 +120,17 @@ test("classifier failures stay quiet and caller cancellation still propagates", 
   controller.abort(new Error("cancelled"));
   await expect(assessSettledTurn({ ...options, signal: controller.signal })).rejects.toThrow();
 });
+
+test("the same speaker can answer Frank after eight minutes without opening ambient attention to other people", () => {
+  const before = conversationMessage({ id: "summon", content: "frank", mentionsBot: true,
+    createdAt: new Date(Date.now() - 9 * 60_000).toISOString() });
+  const bot = conversationMessage({ id: "greeting", fromBot: true, authorId: "bot", content: "what's good",
+    createdAt: new Date(Date.now() - 8 * 60_000).toISOString() });
+  const answer = conversationMessage({ id: "answer", content: "nothing much" });
+  const runtime = { ...conversationRuntime(conversationSnapshot()), lastBotSentAt: bot.createdAt,
+    visibleMessages: [before, bot, answer] };
+  expect(isAttentionCandidate(runtime, settings)).toBe(true);
+  expect(isAttentionCandidate({ ...runtime, visibleMessages: [before, bot,
+    conversationMessage({ authorId: "sam" }), answer] }, settings)).toBe(false);
+  expect(isAttentionCandidate({ ...runtime, lastBotSentAt: new Date(Date.now() - 16 * 60_000).toISOString() }, settings)).toBe(false);
+});
