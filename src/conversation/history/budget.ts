@@ -1,8 +1,9 @@
 import { renderTranscriptMessage } from "@/conversation/transcript";
 import type { VisibleMessage } from "@/conversation/contextTypes";
 
-export const HISTORY_INPUT_BUDGET = 32_000;
-export const HISTORY_RECENT_BUDGET = 8_000;
+export const HISTORY_MAX_MESSAGES = 48;
+export const HISTORY_INPUT_BUDGET = 12_000;
+export const HISTORY_RECENT_BUDGET = 4_000;
 export const HISTORY_DIGEST_BUDGET = 2_500;
 // Drain old transcripts incrementally; compaction must not recreate a full-history request.
 export const HISTORY_COMPACTION_BATCH = 12_000;
@@ -54,7 +55,7 @@ export function boundedRecent(messages: VisibleMessage[], protectedIds: Set<stri
   for (const message of [...messages].reverse()) {
     if (selected.has(message.id)) continue;
     const cost = messageTokens(message);
-    if (used + cost > budget) continue;
+    if (used + cost > budget || selected.size >= HISTORY_MAX_MESSAGES) continue;
     selected.add(message.id); used += cost;
   }
   return messages.filter(message => selected.has(message.id));

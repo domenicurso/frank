@@ -23,7 +23,7 @@ test("room history uses real assistant turns and named human messages in chronol
   const messages = await buildCharacterConversation(snapshot, new AbortController().signal);
   expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "user"]);
   expect(messages[1]?.content).toContain("5 months and you open with a performance review");
-  expect(messages[1]?.content).toContain("Frank sent message frank at");
+  expect(messages[1]?.content).toContain("[Frank]");
   expect(messages[2]?.content).toContain("youre so forced");
   expect(messages[2]?.content).toContain("dom");
   expect(messages.filter((message) => String(message.content).includes("youre so forced"))).toHaveLength(1);

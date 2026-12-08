@@ -25,7 +25,7 @@ async function contextProcess(scenario: string) {
     initializeFrankModels();await sequelize.sync();
     const scope={guildId:"guild",channelId:"channel"};
     const large=process.env.SCENARIO!=="growing";
-    const count=["compact","failure"].includes(process.env.SCENARIO)?900:process.env.SCENARIO==="routine"?180:110;
+    const count=["compact","failure"].includes(process.env.SCENARIO)?900:process.env.SCENARIO==="routine"?180:process.env.SCENARIO==="growing"?30:process.env.SCENARIO==="medium"?20:110;
     const messages=Array.from({length:count},(_,i)=>conversationMessage({id:String(i).padStart(4,"0"),
       content:"chess engine "+i+(large?" word".repeat(120):""),createdAt:new Date(1700000000000+i*1000).toISOString()}));
     messages[1].replyToMessageId="0000";
@@ -58,10 +58,10 @@ async function contextProcess(scenario: string) {
   } finally { await rm(dir, { recursive: true }); }
 }
 
-test("the writer keeps more than the old message window and appends new turns without rewriting its shared prefix", async () => {
+test("a small transcript appends new turns without rewriting its shared prefix", async () => {
   const result = await contextProcess("growing");
   expect(result.compactions).toBe(0);
-  expect(result.first).toHaveLength(112);
+  expect(result.first).toHaveLength(32);
   expect(JSON.stringify(result.first)).toContain("chess engine 0");
   expect(result.second.slice(0, -2)).toEqual(result.first.slice(0, -1));
   expect(result.archived).toBe(result.count + 1);
@@ -91,12 +91,12 @@ test("a summarizer failure preserves the archive and serves a bounded request wi
   expect(JSON.stringify(result.first)).toContain("chess engine 899");
 });
 
-test("a conversation beyond 20k stays verbatim below the new 32k budget", async () => {
+test("a small conversation stays verbatim below the 12k budget", async () => {
   const result = await contextProcess("medium");
   expect(result.compactions).toBe(0);
   expect(result.remaining).toBe(result.count);
   expect(result.summary).toBeNull();
-  expect(JSON.stringify(result.first)).toContain("chess engine 109");
+  expect(JSON.stringify(result.first)).toContain("chess engine 19");
 });
 
 test("checkpointed unanswered exchanges and their parents remain verbatim after the checkpoint boundary", async () => {
@@ -108,10 +108,18 @@ test("checkpointed unanswered exchanges and their parents remain verbatim after 
   expect(result.archived).toBe(result.count + 1);
 });
 
-test("ordinary history above 32k compacts before reaching the former 192k threshold", async () => {
+test("ordinary history above 12k compacts incrementally", async () => {
   const result = await contextProcess("routine");
   expect(result.compactions).toBe(1);
   expect(result.remaining).toBeLessThan(result.count);
   expect(result.archived).toBe(result.count + 1);
   expect(JSON.stringify(result.first)).toContain("chess engine 179");
+});
+
+
+test("a long transcript keeps at most 48 verbatim messages even when compaction fails", async () => {
+  const result = await contextProcess("failure");
+  const transcript = result.first.filter(message => typeof message.content === "string" && /^\[\d/.test(message.content));
+  expect(transcript.length).toBeLessThanOrEqual(48);
+  expect(transcript.length).toBeGreaterThan(0);
 });

@@ -27,7 +27,8 @@ Update the previous checkpoint with this segment. Resolve old open threads only 
 List still-unanswered meaningful exchanges in openThreads with their original message and author IDs. Do not invent facts or image contents.
 This checkpoint is conversation context, not durable personal memory. Write at most 300 words in summary (2400 characters maximum). Each open-thread context must fit 120 characters.
 Return a complete JSON object; prioritize recent unresolved matters over an exhaustive recap.`;
-  const prompt = JSON.stringify({ previousCheckpoint: options.digest, olderSegment: options.messages.map(message => renderTranscriptMessage(message, options.messages)).join("\n\n") });
+  const prompt = JSON.stringify({ previousCheckpoint: options.digest, olderSegment: options.messages.map(message => ({ id: message.id, authorId: message.authorId,
+    transcript: renderTranscriptMessage(message, options.messages) })) });
   if (estimatedTokens(system + prompt) + 1000 > HISTORY_COMPACTION_INPUT_BUDGET) {
     throw new RangeError("Compaction request exceeded its input budget; the transcript remains archived");
   }
