@@ -17,7 +17,7 @@ async function contextProcess(scenario: string) {
     }}));
     const {sequelize}=await import("@/database");
     const {initializeFrankModels}=await import("@/database/stateStore");
-    const {archiveMessages,loadTranscript}=await import("@/conversation/history/archive");
+    const {archiveMessages,loadTranscript,commitDigest}=await import("@/conversation/history/archive");
     const {prepareCharacterContext}=await import("@/conversation/history/context");
     const {TranscriptMessage}=await import("@/conversation/history/model");
     const {createConcern}=await import("@/scheduling/store");
@@ -25,11 +25,15 @@ async function contextProcess(scenario: string) {
     initializeFrankModels();await sequelize.sync();
     const scope={guildId:"guild",channelId:"channel"};
     const large=process.env.SCENARIO!=="growing";
-    const count=["compact","failure"].includes(process.env.SCENARIO)?900:110;
+    const count=["compact","failure"].includes(process.env.SCENARIO)?900:process.env.SCENARIO==="routine"?180:110;
     const messages=Array.from({length:count},(_,i)=>conversationMessage({id:String(i).padStart(4,"0"),
       content:"chess engine "+i+(large?" word".repeat(120):""),createdAt:new Date(1700000000000+i*1000).toISOString()}));
     messages[1].replyToMessageId="0000";
+    messages[3].replyToMessageId="0002";
     await archiveMessages(scope,messages);
+    if(process.env.SCENARIO==="open")await commitDigest(scope,(await loadTranscript(scope)).version,{
+      through:messages[70],retainedIds:[],digest:{summary:"Earlier chat",openThreads:[{
+        messageId:"0003",authorId:messages[3].authorId,context:"Still unanswered"}]}});
     await createConcern({...scope,laneKey:"author:other",focusAuthorId:"other",sourceEventIds:[],sourceMessageIds:["0001"],
       reasonCode:"direct_mention",status:"queued"});
     const snapshot={...conversationSnapshot(),...scope,anchorMessageId:messages.at(-1).id,focusMessages:[messages.at(-1)],visibleMessages:messages.slice(-2)};
@@ -65,7 +69,7 @@ test("the writer keeps more than the old message window and appends new turns wi
 
 test("token pressure compacts older completed exchanges while retaining another person's pending reply and its parent", async () => {
   const result = await contextProcess("compact");
-  expect(result.compactions).toBe(1);
+  expect(result.compactions).toBe(2);
   expect(result.summary).toContain("Earlier chat");
   expect(result.archived).toBe(result.count + 1);
   expect(result.remaining).toBeLessThan(result.count);
@@ -85,10 +89,27 @@ test("a summarizer failure preserves the archive and serves a bounded request wi
   expect(JSON.stringify(result.first)).toContain("chess engine 899");
 });
 
-test("a conversation beyond the former 20k budget stays verbatim below 192k", async () => {
+test("a conversation beyond 20k stays verbatim below the new 32k budget", async () => {
   const result = await contextProcess("medium");
   expect(result.compactions).toBe(0);
   expect(result.remaining).toBe(result.count);
   expect(result.summary).toBeNull();
   expect(JSON.stringify(result.first)).toContain("chess engine 109");
+});
+
+test("checkpointed unanswered exchanges and their parents remain verbatim after the checkpoint boundary", async () => {
+  const result = await contextProcess("open");
+  const text = JSON.stringify(result.first);
+  expect(text).toContain("chess engine 2");
+  expect(text).toContain("chess engine 3");
+  expect(text).not.toContain("chess engine 4 word");
+  expect(result.archived).toBe(result.count + 1);
+});
+
+test("ordinary history above 32k compacts before reaching the former 192k threshold", async () => {
+  const result = await contextProcess("routine");
+  expect(result.compactions).toBe(1);
+  expect(result.remaining).toBeLessThan(result.count);
+  expect(result.archived).toBe(result.count + 1);
+  expect(JSON.stringify(result.first)).toContain("chess engine 179");
 });

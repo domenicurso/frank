@@ -19,6 +19,8 @@ export async function prepareCharacterContext(snapshot: ResponseSnapshot, signal
     ...(snapshot.anchorMessageId ? [snapshot.anchorMessageId] : []), ...(snapshot.pendingIntent?.anchorMessageId ? [snapshot.pendingIntent.anchorMessageId] : [])];
   const fixedTokens = estimatedTokens(buildCharacterSystemPrompt() + buildCharacterUserPrompt(snapshot)) + 1800 + visualReserve(snapshot);
   let history = await loadTranscript(scope, pending);
+  pending.push(...(history.digest?.openThreads.map(thread => thread.messageId) ?? []));
+  history = await loadTranscript(scope, pending);
   for (let pass = 0; pass < 2 && contextTokens(history) + fixedTokens > HISTORY_INPUT_BUDGET; pass++) {
     const batch = compactionBatch(history.messages, protectedMessages(history.messages, pending));
     if (!batch.through || !batch.messages.length) break;
