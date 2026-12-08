@@ -5,6 +5,7 @@ import { storedMemoryEvidence } from "@/memory/profiles";
 import { selfMemoryCandidate } from "@/memory/selfEvidence";
 import { extractSelfMemory } from "@/memory/selfModel";
 import { getChannelRuntime, getMemoryProfile, listMemoryEvidence, upsertMemoryEvidence, upsertMemoryProfile } from "@/database/stateStore";
+import type { VisibleMessage } from "@/conversation/contextTypes";
 
 type SelfIdentity = { id: string; displayName: string };
 
@@ -28,17 +29,17 @@ async function saveSelfProfile(guildId: string, identity: SelfIdentity) {
 }
 
 export async function learnSelfMemoryFromChannel(options: {
-  guildId: string; channelId: string; identity: SelfIdentity; sourceEventId?: string | null; abortSignal?: AbortSignal;
+  guildId: string; channelId: string; identity: SelfIdentity; sourceEventId?: string | null; abortSignal?: AbortSignal; messages?: VisibleMessage[];
 }) {
   await ensureSelfProfile(options.guildId, options.identity);
-  const runtime = await getChannelRuntime(options.guildId, options.channelId);
-  const messages = runtime.visibleMessages.slice(-40);
-  const fresh = await unseenMemoryMessages(options.guildId, `self:${options.channelId}`, messages.filter(message => message.fromBot));
-  if (!fresh.length) return;
+  const messages = options.messages ?? (await getChannelRuntime(options.guildId, options.channelId)).visibleMessages.slice(-40);
+  const own = messages.filter(message => message.fromBot && message.authorId === options.identity.id);
+  const fresh = options.messages ? own : await unseenMemoryMessages(options.guildId, `self:${options.channelId}`, own);
+  if (!fresh.length) return true;
   const existing = (await listMemoryEvidence(options.guildId, "user", options.identity.id)).map(storedMemoryEvidence);
   const items = await extractSelfMemory({ messages, existing, botId: options.identity.id, abortSignal: options.abortSignal,
     trace: { guildId: options.guildId, channelId: options.channelId, phase: "memory.self" } });
-  if (items === null) return;
+  if (items === null) return false;
   let changed = false;
   for (const item of items) {
     const candidate = selfMemoryCandidate(item, { messages, existing, guildId: options.guildId,
@@ -53,7 +54,8 @@ export async function learnSelfMemoryFromChannel(options: {
     }
   }
   if (changed) await saveSelfProfile(options.guildId, options.identity);
-  await checkpointMemory(options.guildId, `self:${options.channelId}`, messages.filter(message => message.fromBot));
+  if (!options.messages) await checkpointMemory(options.guildId, `self:${options.channelId}`, own);
+  return true;
 }
 
 export async function retrieveSelfMemory(guildId: string, identity: SelfIdentity) {

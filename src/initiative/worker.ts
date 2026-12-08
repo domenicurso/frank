@@ -7,7 +7,7 @@ import { initiativeContextKey } from "@/initiative/policy";
 import { channelInitiativeEnabled, InitiativeRecord, recentInitiativeAttempts, saveInitiative } from "@/initiative/store";
 import { FrankChannelRuntimeRecord, getChannelRuntime } from "@/database/stateStore";
 import { isUserIgnored } from "@/configuration/ignores";
-import { learnSelfMemoryFromChannel } from "@/memory/self";
+import { enqueueLearningMessages } from "@/memory/scheduling";
 import { logError } from "@/log";
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -43,8 +43,10 @@ async function tick(signal: AbortSignal) {
     if (Date.now() - record.dueAt.getTime() > 86400_000) { await record.update({ status: "cancelled" }); continue; }
     try {
       await deliverInitiative(record, signal);
-      if (record.status === "sent" && client.user) await learnSelfMemoryFromChannel({
-        guildId: record.guildId, channelId: record.channelId, identity: client.user, abortSignal: signal });
+      if (record.status === "sent") {
+        const scope = { guildId: record.guildId, channelId: record.channelId };
+        await enqueueLearningMessages(scope, (await getChannelRuntime(scope.guildId, scope.channelId)).visibleMessages);
+      }
     }
     catch (error) { logError("initiative", "Follow-up failed; it will not be resent", error, { id: record.id }); }
   }

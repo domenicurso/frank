@@ -16,7 +16,8 @@ const program = `
   const {execute:remove}=await import("@/events/messageDelete");
   const {loadTranscript}=await import("@/conversation/history/archive");
   const {sequelize}=await import("@/database");
-  await sequelize.sync();
+  const {initializeFrankModels}=await import("@/database/stateStore");
+  initializeFrankModels();await sequelize.sync();
   const scope={guildId:"guild",channelId:"channel"};
   function message(id,authorId,bot=false){return {id,...scope,guild:{id:"guild"},channel:{isTextBased:()=>true},partial:false,
     author:{id:authorId,username:authorId,displayName:authorId,bot},content:"hello",createdAt:new Date("2026-12-01T12:00:00Z"),editedAt:null,
