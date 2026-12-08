@@ -1,3 +1,4 @@
+import { registerExecution, finishExecution, markExecutionSent } from "./activeExecutions";
 import { replyAnchor } from "@/delivery/replyTarget";
 import { partialDeliveryPlan, type DeliveryPlan } from "@/character/deliveryPlan";
 import { assertUserNotIgnored } from "@/configuration/ignorePolicy";
@@ -8,7 +9,7 @@ import { createBurstPlanStream } from "@/character/writer";
 import {
   FRANK_CHARACTER_FIRST_CHUNK_IDLE_TIMEOUT_MS,
   FRANK_CHARACTER_STREAM_IDLE_TIMEOUT_MS,
-  FRANK_CHARACTER_TIMEOUT_MS,
+  FRANK_GENERATION_JOB_TIMEOUT_MS,
   FRANK_DISCORD_OPERATION_TIMEOUT_MS,
   FRANK_STREAM_FLUSH_POLL_MS,
   FRANK_TYPING_INDICATOR_START_MS,
@@ -38,30 +39,7 @@ type SendableDiscordChannel = {
   };
 };
 
-type ActiveExecution = {
-  snapshot: ResponseSnapshot;
-  controller: AbortController;
-  sentMessageCount: number;
-  laneKey: string;
-  turnId: string;
-  channelId: string;
-};
-
-const activeExecutions = new Map<string, ActiveExecution>();
-
-export function getExecutionDiagnostics() {
-  return {
-    activeExecutionCount: activeExecutions.size,
-    activeExecutions: [...activeExecutions.values()].map((execution) => ({
-      laneKey: execution.laneKey,
-      turnId: execution.turnId,
-      channelId: execution.channelId,
-      snapshotId: execution.snapshot.id,
-      anchorMessageId: execution.snapshot.anchorMessageId,
-      sentMessageCount: execution.sentMessageCount,
-    })),
-  };
-}
+export { getExecutionDiagnostics } from "./activeExecutions";
 
 export async function sendChannelTyping(channelId: string) {
   const channel =
@@ -81,79 +59,6 @@ export async function sendChannelTyping(channelId: string) {
     `sendTyping timed out for ${channelId}`,
   );
   return true;
-}
-
-export function interruptLaneExecution(
-  laneKey: string,
-  reason: InvalidationReason,
-) {
-  const active = activeExecutions.get(laneKey);
-  if (!active) return false;
-
-  active.controller.abort(reason);
-  return true;
-}
-
-export function hasPendingUnsentExecution(laneKey: string) {
-  const active = activeExecutions.get(laneKey);
-  if (!active) return false;
-  return active.sentMessageCount === 0;
-}
-
-export function hasActiveExecution(laneKey: string) {
-  return activeExecutions.has(laneKey);
-}
-
-export function getActiveExecutionState(laneKey: string) {
-  const active = activeExecutions.get(laneKey);
-  if (!active) {
-    return null;
-  }
-
-  return {
-    laneKey: active.laneKey,
-    turnId: active.turnId,
-    channelId: active.channelId,
-    sentMessageCount: active.sentMessageCount,
-    snapshotId: active.snapshot.id,
-  };
-}
-
-export async function abortAllActiveExecutions(reason: InvalidationReason) {
-  for (const [laneKey, active] of activeExecutions.entries()) {
-    frankDebug("executor", "abort_all", {
-      laneKey,
-      channelId: active.channelId,
-      snapshotId: active.snapshot.id,
-      reason,
-    });
-    active.controller.abort(reason);
-  }
-}
-
-export function getPendingUnsentExecutionSnapshotId(laneKey: string) {
-  const active = activeExecutions.get(laneKey);
-  if (!active || active.sentMessageCount > 0) {
-    return null;
-  }
-
-  return active.snapshot.id;
-}
-
-export function getPendingUnsentExecutionContext(laneKey: string) {
-  const active = activeExecutions.get(laneKey);
-  if (!active || active.sentMessageCount > 0) {
-    return null;
-  }
-
-  const latestVisibleMessage =
-    active.snapshot.visibleMessages[active.snapshot.visibleMessages.length - 1] ?? null;
-
-  return {
-    snapshotId: active.snapshot.id,
-    latestAuthorId: latestVisibleMessage?.authorId ?? null,
-    anchorMessageId: active.snapshot.anchorMessageId,
-  };
 }
 
 export async function executeStreamedBurstPlan(options: {
@@ -183,7 +88,7 @@ export async function executeStreamedBurstPlan(options: {
   const textChannel = channel as unknown as SendableDiscordChannel;
 
   const controller = new AbortController();
-  activeExecutions.set(options.laneKey, {
+  registerExecution({
     snapshot: options.snapshot,
     controller,
     sentMessageCount: 0,
@@ -198,7 +103,7 @@ export async function executeStreamedBurstPlan(options: {
   ]);
   const streamAbortSignal = AbortSignal.any([
     signal,
-    AbortSignal.timeout(FRANK_CHARACTER_TIMEOUT_MS),
+    AbortSignal.timeout(FRANK_GENERATION_JOB_TIMEOUT_MS),
   ]);
   const typingStartedAt = new Date(options.typingStartedAt).getTime();
   const streamStartedAt =
@@ -536,7 +441,7 @@ export async function executeStreamedBurstPlan(options: {
     clearStreamIdleTimer();
     clearInterval(flushTimer);
     clearTimeout(typingIndicatorTimer);
-    activeExecutions.delete(options.laneKey);
+    finishExecution({ channelId: options.snapshot.channelId, laneKey: options.laneKey }, options.snapshot.id);
   }
 }
 
@@ -736,10 +641,8 @@ async function sendChunkWhenTypingBudgetMet(options: {
     text: options.chunk.text,
     createdAt: sent.createdAt.toISOString(),
   });
-  const activeExecution = activeExecutions.get(options.laneKey);
-  if (activeExecution) {
-    activeExecution.sentMessageCount = options.sentMessageIds.length;
-  }
+  markExecutionSent({ channelId: options.snapshot.channelId, laneKey: options.laneKey },
+    options.snapshot.id, options.sentMessageIds.length);
 
   frankDebug("executor", "chunk_sent", {
     discordContent,

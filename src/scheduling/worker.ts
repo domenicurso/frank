@@ -1,3 +1,4 @@
+import { abortAllActiveExecutions, getActiveExecutionState, hasActiveExecution, interruptLaneExecution } from "@/delivery/activeExecutions";
 import { hydrateConversation } from "@/conversation/discordContext";
 import { retrieveArchivedGifs } from "@/media/library";
 import { assessSettledTurn, isAttentionCandidate } from "@/conversation/activation";
@@ -23,11 +24,7 @@ import {
   summarizeSnapshot,
 } from "@/runtime/debugView";
 import {
-  abortAllActiveExecutions,
   executeStreamedBurstPlan,
-  getActiveExecutionState,
-  hasActiveExecution,
-  interruptLaneExecution,
 } from "@/delivery/executor";
 import {
   isAbortLikeError,
@@ -188,6 +185,7 @@ function shouldRetryConcern(reason: InvalidationReason | undefined) {
     "message_deleted",
     "message_edited",
     "worker_shutdown",
+    "worker_timeout",
   ].includes(reason ?? "channel_shift");
 }
 
@@ -331,7 +329,7 @@ async function queueFollowup(lane: ConversationLane) {
       guildId: lane.guildId,
       channelId: lane.channelId,
       laneKey: lane.laneKey,
-      dedupeKey: `followup:${lane.laneKey}`,
+      dedupeKey: `followup:${lane.guildId}:${lane.channelId}:${lane.laneKey}`,
       availableAt: new Date(),
     },
   );
@@ -369,7 +367,7 @@ async function recoverOrphanedLaneExecution(
   if (
     !concern ||
     lane.activeConcernId !== concern.id ||
-    hasActiveExecution(lane.laneKey)
+    hasActiveExecution(lane)
   ) {
     return false;
   }
@@ -540,7 +538,7 @@ async function handleMessageCreateConcern(
         (concern) =>
           concern.status === "queued" && concern.id !== lane.activeConcernId,
       ) ?? null;
-  const executionState = getActiveExecutionState(lane.laneKey);
+  const executionState = getActiveExecutionState(lane);
   const activeTurn =
     lane.activeTurnId && !executionState
       ? await getTurn(lane.activeTurnId)
@@ -596,7 +594,7 @@ async function handleMessageCreateConcern(
     });
     await cancelLaneWorkForConcern(activeConcern.id);
     interruptLaneExecution(
-      lane.laneKey,
+      lane,
       toInterruptionReason(decision.reasonCode),
     );
     await abortTurnIfActive(lane.activeTurnId);
@@ -698,7 +696,7 @@ async function handleConcernMutation(
       });
       await cancelLaneWorkForConcern(concern.id);
       interruptLaneExecution(
-        lane.laneKey,
+        lane,
         event.type === "message_delete" ? "message_deleted" : "message_edited",
       );
       await abortTurnIfActive(lane.activeTurnId);
@@ -737,7 +735,7 @@ async function handleConcernMutation(
     });
     await cancelLaneWorkForConcern(concern.id);
     interruptLaneExecution(
-      lane.laneKey,
+      lane,
       event.type === "message_delete" ? "message_deleted" : "message_edited",
     );
     await abortTurnIfActive(lane.activeTurnId);

@@ -2,7 +2,7 @@ import { emitTrace, traceModelStep } from "@/diagnostics/trace";
 import { stepCountIs, streamText, type TextStreamPart } from "ai";
 import { characterTools, resolveCharacterReply } from "@/character/actions";
 import { prepareCharacterContext } from "@/conversation/history/context";
-import { FRANK_CHARACTER_TIMEOUT_MS } from "@/runtime/limits";
+import { FRANK_GENERATION_JOB_TIMEOUT_MS } from "@/runtime/limits";
 import { frankDebug } from "@/runtime/debug";
 import { summarizeBurstPlan, summarizeSnapshot } from "@/runtime/debugView";
 import { FRANK_CHARACTER_MODEL, openrouter } from "@/runtime/modelProvider";
@@ -13,7 +13,7 @@ import type { ResponseSnapshot } from "@/character/types";
 export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurstMessages: number,
   options: { abortSignal?: AbortSignal; initiativeReason?: string } = {}) {
   if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY missing");
-  const abortSignal = options.abortSignal ?? AbortSignal.timeout(FRANK_CHARACTER_TIMEOUT_MS);
+  const abortSignal = options.abortSignal ?? AbortSignal.timeout(FRANK_GENERATION_JOB_TIMEOUT_MS);
   const messages = await prepareCharacterContext(snapshot, abortSignal);
   const trace = { guildId: snapshot.guildId, channelId: snapshot.channelId, phase: "writer", turnId: snapshot.id, targetMessageId: snapshot.anchorMessageId };
   if (options.initiativeReason) messages.push({ role: "user", content:
@@ -35,7 +35,7 @@ export async function createBurstPlanStream(snapshot: ResponseSnapshot, maxBurst
     }),
     onStepFinish: step => traceModelStep(trace, step),
     onError: ({ error }) => emitTrace(trace, { kind: "error", label: "Model error", data: error }),
-    maxRetries: 0, maxOutputTokens: 2048, temperature: 0.8, abortSignal,
+    maxRetries: 0, maxOutputTokens: 4096, temperature: 0.8, abortSignal,
     system: buildCharacterSystemPrompt(), messages, stopWhen: stepCountIs(2),
     tools: characterTools(snapshot),
     headers: { "x-session-id": `frank:${snapshot.guildId}:${snapshot.channelId}` },

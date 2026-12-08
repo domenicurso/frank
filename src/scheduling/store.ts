@@ -1157,6 +1157,8 @@ export async function reconcileLaneRuntime() {
     const turn = laneRecord.activeTurnId ? await getTurn(laneRecord.activeTurnId) : null;
     const hasActiveWork = await FrankQueueItemRecord.count({
       where: {
+        guildId: laneRecord.guildId,
+        channelId: laneRecord.channelId,
         laneKey: laneRecord.laneKey,
         state: { [Op.in]: ACTIVE_QUEUE_STATES },
       },

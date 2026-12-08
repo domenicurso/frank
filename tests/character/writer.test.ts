@@ -28,7 +28,7 @@ function serveStream(delta: object, finishReason: string, inspect?: (body: z.inf
     expect(new Headers(init?.headers).get("x-session-id")).toBe("frank:guild:channel");
     inspect?.(body);
     expect(body.response_format).toBeUndefined();
-    expect(body.max_tokens).toBe(2048);
+    expect(body.max_tokens).toBe(4096);
     expect(body.temperature).toBe(0.8);
     expect(body.messages.some((message) => message.role === "assistant")).toBe(true);
     expect(body.tools.map((entry) => entry.function.name)).toEqual(["recall_memory", "recall_conversation", "react", "send_gif", "stay_quiet"]);

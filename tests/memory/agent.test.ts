@@ -26,7 +26,7 @@ async function memoryProcess(database: string, body: string) {
     env: { ...process.env, DATABASE_URL: "", FRANK_DB_PATH: database, OPENROUTER_API_KEY: "test-key" }, stdout: "pipe", stderr: "pipe" });
   const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   if (exit !== 0) throw new Error(stderr);
-  return JSON.parse(stdout) as unknown;
+  return JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as unknown;
 }
 
 test("agent recalls before writing and incremental checkpoints survive restart and permit edits", async () => {

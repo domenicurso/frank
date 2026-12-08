@@ -1,5 +1,5 @@
 import { client } from "@/client";
-import { logError } from "@/log";
+import { logError, logInfo } from "@/log";
 import { getTraceSettings, type TraceSettings } from "./traceSettings";
 import { traceMessage, type TraceContext, type TraceEvent } from "./traceFormat";
 
@@ -35,6 +35,8 @@ type ModelStep = { text: string; finishReason: string; usage?: unknown; toolCall
   toolResults: Array<{ toolName: string; toolCallId: string; output: unknown }> };
 
 export function traceModelStep(context: TraceContext | undefined, step: ModelStep): void {
+  logInfo("model", "Model request finished", { phase: context?.phase ?? "unknown", channelId: context?.channelId,
+    finishReason: step.finishReason, usage: step.usage });
   for (const call of step.toolCalls) emitTrace(context, { kind: "tool_call", label: call.toolName, data: call });
   for (const result of step.toolResults) emitTrace(context, { kind: "tool_result", label: result.toolName, data: result });
   emitTrace(context, { kind: "output", label: "Raw model output", data: { text: step.text, finishReason: step.finishReason, usage: step.usage } });
